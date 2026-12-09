@@ -42,6 +42,7 @@ export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [dashboard, setDashboard] = useState<DashboardData | null>(null)
   const [institutions, setInstitutions] = useState<InstitutionSummary[]>([])
+  const [networkRoster, setNetworkRoster] = useState<InstitutionSummary[]>([])
   const [inventory, setInventory] = useState<InventoryBatch[]>([])
   const [requests, setRequests] = useState<BloodRequest[]>([])
   const [transfers, setTransfers] = useState<TransferItem[]>([])
@@ -93,6 +94,9 @@ export default function App() {
         setHealth(h)
         setDashboard(d)
         setInstitutions(insts)
+        if (ctx.role === 'NETWORK_ADMIN') {
+          setNetworkRoster(insts)
+        }
         setInventory(inv)
         setRequests(reqs)
         setTransfers(trs)
@@ -165,16 +169,8 @@ export default function App() {
 
   const handleSelectRunId = async (runId: string) => {
     try {
-      const res = await fetch(`/api/optimization/${runId}`, {
-        headers: {
-          'X-Role': actor.role,
-          'X-Institution-Id': String(actor.institutionId),
-        },
-      })
-      if (res.ok) {
-        const data = (await res.json()) as OptimizationRunPayload
-        setLatestRun(data)
-      }
+      const data = await api.getOptimizationRun(actor, runId)
+      setLatestRun(data)
     } catch (err) {
       reportError(err)
     }
@@ -333,6 +329,24 @@ export default function App() {
     }
   }
 
+  const handleDownloadBenchmarkCsv = async (benchmarkId: string) => {
+    try {
+      const csv = await api.downloadBenchmarkCsv(actor, benchmarkId)
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `bloodmesh-benchmark-${benchmarkId.slice(0, 8)}.csv`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      reportError(err)
+    }
+  }
+
+  const allInstitutions = networkRoster.length > 0 ? networkRoster : institutions
   const liveTransfersById = new Map(transfers.map((t) => [t.id, t]))
   const syncedLatestRun = latestRun
     ? {
@@ -348,7 +362,7 @@ export default function App() {
       onSelectTab={setActiveTab}
       actor={actor}
       onChangeActor={setActor}
-      institutions={institutions}
+      institutions={allInstitutions}
       health={health}
       onResetDemo={handleResetDemo}
       resetting={resetting}
@@ -506,7 +520,7 @@ export default function App() {
               <InventoryView
                 role={actor.role}
                 actorInstitutionId={actor.institutionId}
-                institutions={institutions}
+                institutions={allInstitutions}
                 batches={inventory}
                 onCreateBatch={handleCreateBatch}
                 onPatchBatch={handlePatchBatch}
@@ -517,7 +531,7 @@ export default function App() {
               <RequestsView
                 role={actor.role}
                 actorInstitutionId={actor.institutionId}
-                institutions={institutions}
+                institutions={allInstitutions}
                 requests={requests}
                 onCreateRequest={handleCreateRequest}
               />
@@ -526,7 +540,7 @@ export default function App() {
             {activeTab === 'transfers' && (
               <TransfersQueueView
                 role={actor.role}
-                institutions={institutions}
+                institutions={allInstitutions}
                 transfers={transfers}
                 ledger={ledger}
                 auditLogs={auditLogs}
@@ -542,7 +556,7 @@ export default function App() {
               <RisksForecastView
                 dashboard={dashboard}
                 risks={risks}
-                institutions={institutions}
+                institutions={allInstitutions}
                 horizonHours={horizonHours}
                 onChangeHorizon={setHorizonHours}
               />
@@ -551,13 +565,14 @@ export default function App() {
             {activeTab === 'benchmark' && (
               <BenchmarkScenarioView
                 role={actor.role}
-                institutions={institutions}
+                institutions={allInstitutions}
                 benchmark={benchmark}
                 disruption={disruption}
                 runningBenchmark={runningBenchmark}
                 runningDisruption={runningDisruption}
                 onRunBenchmark={handleRunBenchmark}
                 onRunDisruption={handleRunDisruption}
+                onDownloadCsv={handleDownloadBenchmarkCsv}
               />
             )}
           </>

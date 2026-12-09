@@ -10,7 +10,6 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { api } from '../api/client'
 import type {
   BenchmarkResponse,
   BenchmarkScenario,
@@ -41,6 +40,7 @@ interface BenchmarkScenarioViewProps {
     to_id?: number
     traffic_multiplier?: number
   }) => Promise<void>
+  onDownloadCsv: (benchmarkId: string) => Promise<void>
 }
 
 const SCENARIOS: BenchmarkScenario[] = [
@@ -61,6 +61,7 @@ export function BenchmarkScenarioView({
   runningDisruption,
   onRunBenchmark,
   onRunDisruption,
+  onDownloadCsv,
 }: BenchmarkScenarioViewProps) {
   const [scenario, setScenario] = useState<BenchmarkScenario>('NORMAL')
   const [seeds, setSeeds] = useState<number>(5)
@@ -291,15 +292,14 @@ export function BenchmarkScenarioView({
               </button>
 
               {benchmark && (
-                <a
-                  href={api.benchmarkCsvUrl(benchmark.id)}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => void onDownloadCsv(benchmark.id)}
                   className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1.5 font-medium text-[#0B1F3A] hover:bg-slate-50"
                 >
                   <Download className="h-3.5 w-3.5" />
                   CSV
-                </a>
+                </button>
               )}
             </div>
           )}

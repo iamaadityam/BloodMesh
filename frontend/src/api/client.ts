@@ -202,6 +202,10 @@ export const api = {
     return request<OptimizationRunPayload>('/api/optimization/latest', actor)
   },
 
+  getOptimizationRun(actor: ActorContext, runId: string) {
+    return request<OptimizationRunPayload>(`/api/optimization/${encodeURIComponent(runId)}`, actor)
+  },
+
   transfers(actor: ActorContext, status?: string) {
     const qs = status ? `?status=${encodeURIComponent(status)}` : ''
     return request<TransferItem[]>(`/api/transfers${qs}`, actor)
@@ -293,7 +297,16 @@ export const api = {
     })
   },
 
-  benchmarkCsvUrl(benchmarkId: string) {
-    return `${API_BASE}/api/benchmark/${benchmarkId}/csv`
+  async downloadBenchmarkCsv(actor: ActorContext, benchmarkId: string) {
+    const res = await fetch(`${API_BASE}/api/benchmark/${encodeURIComponent(benchmarkId)}/csv`, {
+      headers: {
+        'X-Role': actor.role,
+        'X-Institution-Id': String(actor.institutionId),
+      },
+    })
+    if (!res.ok) {
+      throw new ApiError(res.status, 'csv_download_failed', `Failed to download CSV (${res.status})`)
+    }
+    return res.text()
   },
 }
