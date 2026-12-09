@@ -1,0 +1,167 @@
+[
+  {
+    "id": 1,
+    "name": "Synthetic NCR 01 \u2022 Blood Bank",
+    "type": "BLOOD_BANK",
+    "lat": 28.62,
+    "lng": 77.21,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 2,
+    "name": "Synthetic NCR 02 \u2022 Blood Bank",
+    "type": "BLOOD_BANK",
+    "lat": 28.69,
+    "lng": 77.15,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 3,
+    "name": "Synthetic NCR 03 \u2022 Blood Bank",
+    "type": "BLOOD_BANK",
+    "lat": 28.55,
+    "lng": 77.3,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 4,
+    "name": "Synthetic NCR 04 \u2022 Blood Bank",
+    "type": "BLOOD_BANK",
+    "lat": 28.48,
+    "lng": 77.08,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 5,
+    "name": "Synthetic NCR 05 \u2022 Blood Bank",
+    "type": "BLOOD_BANK",
+    "lat": 28.65,
+    "lng": 77.39,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 6,
+    "name": "Synthetic NCR 06 \u2022 Blood Bank",
+    "type": "BLOOD_BANK",
+    "lat": 28.71,
+    "lng": 77.27,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 7,
+    "name": "Synthetic NCR 07 \u2022 Blood Bank",
+    "type": "BLOOD_BANK",
+    "lat": 28.59,
+    "lng": 77.07,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 8,
+    "name": "Synthetic NCR 08 \u2022 Hospital",
+    "type": "HOSPITAL",
+    "lat": 28.621,
+    "lng": 77.22,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 9,
+    "name": "Synthetic NCR 09 \u2022 Hospital",
+    "type": "HOSPITAL",
+    "lat": 28.63,
+    "lng": 77.2,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 10,
+    "name": "Synthetic NCR 10 \u2022 Hospital",
+    "type": "HOSPITAL",
+    "lat": 28.64,
+    "lng": 77.24,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 11,
+    "name": "Synthetic NCR 11 \u2022 Hospital",
+    "type": "HOSPITAL",
+    "lat": 28.52,
+    "lng": 77.22,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 12,
+    "name": "Synthetic NCR 12 \u2022 Hospital",
+    "type": "HOSPITAL",
+    "lat": 28.67,
+    "lng": 77.09,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 13,
+    "name": "Synthetic NCR 13 \u2022 Hospital",
+    "type": "HOSPITAL",
+    "lat": 28.57,
+    "lng": 77.33,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 14,
+    "name": "Synthetic NCR 14 \u2022 Blood Bank",
+    "type": "BLOOD_BANK",
+    "lat": 28.5,
+    "lng": 77.38,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": false,
+    "operating_status": "OPERATIONAL",
+    "transport_available": true
+  },
+  {
+    "id": 15,
+    "name": "Synthetic NCR 15 \u2022 Hospital",
+    "type": "HOSPITAL",
+    "lat": 28.66,
+    "lng": 77.19,
+    "coordinate_note": "Approximate Delhi NCR area, verify before use",
+    "licence_valid": true,
+    "operating_status": "UNAVAILABLE",
+    "transport_available": true
+  }
+]

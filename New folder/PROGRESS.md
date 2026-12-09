@@ -1,0 +1,12 @@
+- [x] Schema and seed
+- [x] Routing
+- [x] Solver and tests
+- [x] Baselines
+- [x] Workflow and ledger
+- [x] API
+- [x] Simulation and benchmarks
+- [x] Forecasting
+- [x] Docs and verification
+- [x] Role-scoped reads and writes, SOS, history, 8/7 institution split, ten-seed default
+- [x] Live loopback HTTP smoke checks and synchronous benchmark with CSV retrieval
+- [x] Mock Google routing test. Live Google not exercised

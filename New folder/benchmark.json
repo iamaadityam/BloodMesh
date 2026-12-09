@@ -1,0 +1,1475 @@
+{
+  "label": "Simulated on synthetic data",
+  "seeds": 10,
+  "scenarios": [
+    {
+      "scenario": "NORMAL",
+      "strategies": [
+        {
+          "strategy": "INDEPENDENT",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 9.994279320964731,
+              "min": 7.608695652173913,
+              "max": 17.24137931034483
+            },
+            "critical_fulfilled_pct": {
+              "mean": 9.348551810747622,
+              "min": 3.1746031746031744,
+              "max": 15.686274509803921
+            },
+            "expired_units": {
+              "mean": 328.3,
+              "min": 301,
+              "max": 349
+            },
+            "shipments": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "total_distance_km": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "avg_delivery_min": {
+              "mean": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "max_delivery_min": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "runtime_ms_avg": {
+              "mean": 0.11611666666666667,
+              "min": 0.09175,
+              "max": 0.24141666666666667
+            }
+          }
+        },
+        {
+          "strategy": "NEAREST_FIRST",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 90.98830125118823,
+              "min": 78.84615384615384,
+              "max": 96.3302752293578
+            },
+            "critical_fulfilled_pct": {
+              "mean": 87.71788531420366,
+              "min": 68.1159420289855,
+              "max": 94.28571428571429
+            },
+            "expired_units": {
+              "mean": 313,
+              "min": 287,
+              "max": 329
+            },
+            "shipments": {
+              "mean": 23.5,
+              "min": 20,
+              "max": 28
+            },
+            "total_distance_km": {
+              "mean": 191.628,
+              "min": 151.72,
+              "max": 244.62
+            },
+            "avg_delivery_min": {
+              "mean": 20.05224744871212,
+              "min": 16.394736842105264,
+              "max": 21.847619047619048
+            },
+            "max_delivery_min": {
+              "mean": 50.8,
+              "min": 42,
+              "max": 71
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 4268.5,
+              "min": 3683,
+              "max": 5249
+            },
+            "runtime_ms_avg": {
+              "mean": 0.33190833333333336,
+              "min": 0.27408333333333335,
+              "max": 0.3630833333333333
+            }
+          }
+        },
+        {
+          "strategy": "FEFO_ONLY",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 91.1892860768339,
+              "min": 78.84615384615384,
+              "max": 96.3302752293578
+            },
+            "critical_fulfilled_pct": {
+              "mean": 88.06436082196949,
+              "min": 68.1159420289855,
+              "max": 94.28571428571429
+            },
+            "expired_units": {
+              "mean": 291.2,
+              "min": 268,
+              "max": 311
+            },
+            "shipments": {
+              "mean": 35.3,
+              "min": 26,
+              "max": 45
+            },
+            "total_distance_km": {
+              "mean": 635.45,
+              "min": 479.21,
+              "max": 798.85
+            },
+            "avg_delivery_min": {
+              "mean": 42.54294964394476,
+              "min": 40.72093023255814,
+              "max": 45.50476190476191
+            },
+            "max_delivery_min": {
+              "mean": 93.9,
+              "min": 77,
+              "max": 119
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 9885.8,
+              "min": 7393,
+              "max": 12488
+            },
+            "runtime_ms_avg": {
+              "mean": 0.33048333333333335,
+              "min": 0.2768333333333333,
+              "max": 0.36991666666666667
+            }
+          }
+        },
+        {
+          "strategy": "BLOODMESH",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 93.13610419887435,
+              "min": 80.76923076923077,
+              "max": 98.1651376146789
+            },
+            "critical_fulfilled_pct": {
+              "mean": 94.3125293228413,
+              "min": 73.91304347826087,
+              "max": 100.0
+            },
+            "expired_units": {
+              "mean": 298.1,
+              "min": 280,
+              "max": 317
+            },
+            "shipments": {
+              "mean": 21.5,
+              "min": 17,
+              "max": 27
+            },
+            "total_distance_km": {
+              "mean": 263.581,
+              "min": 196.1,
+              "max": 354.17
+            },
+            "avg_delivery_min": {
+              "mean": 27.787872245460512,
+              "min": 24.763440860215052,
+              "max": 32.21495327102804
+            },
+            "max_delivery_min": {
+              "mean": 72.2,
+              "min": 57,
+              "max": 119
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 4787.8,
+              "min": 3665,
+              "max": 6245
+            },
+            "runtime_ms_avg": {
+              "mean": 24.603391666666667,
+              "min": 10.905333333333333,
+              "max": 89.7395
+            }
+          }
+        }
+      ],
+      "improvement_vs_nearest_first": {
+        "fulfilled_pct": {
+          "pct": 2.360526483241787,
+          "direction": "better"
+        },
+        "critical_fulfilled_pct": {
+          "pct": 7.518015265661918,
+          "direction": "better"
+        },
+        "expired_units": {
+          "pct": 4.760383386581462,
+          "direction": "better"
+        },
+        "shipments": {
+          "pct": 8.51063829787234,
+          "direction": "better"
+        },
+        "total_distance_km": {
+          "pct": -37.548270607635644,
+          "direction": "worse"
+        },
+        "avg_delivery_min": {
+          "pct": -38.57734558948515,
+          "direction": "worse"
+        },
+        "max_delivery_min": {
+          "pct": -42.12598425196852,
+          "direction": "worse"
+        },
+        "late_units": {
+          "pct": null,
+          "direction": "equal"
+        },
+        "reserve_violations": {
+          "pct": null,
+          "direction": "equal"
+        },
+        "logistics_cost_inr": {
+          "pct": -12.165866229354577,
+          "direction": "worse"
+        },
+        "runtime_ms_avg": {
+          "pct": -7312.706821662607,
+          "direction": "worse"
+        }
+      }
+    },
+    {
+      "scenario": "MULTI_EMERGENCY",
+      "strategies": [
+        {
+          "strategy": "INDEPENDENT",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 8.184962347013922,
+              "min": 5.5762081784386615,
+              "max": 11.290322580645162
+            },
+            "critical_fulfilled_pct": {
+              "mean": 7.716184714611217,
+              "min": 4.700854700854701,
+              "max": 12.807881773399014
+            },
+            "expired_units": {
+              "mean": 326.5,
+              "min": 290,
+              "max": 371
+            },
+            "shipments": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "total_distance_km": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "avg_delivery_min": {
+              "mean": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "max_delivery_min": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "runtime_ms_avg": {
+              "mean": 0.15818333333333334,
+              "min": 0.14758333333333334,
+              "max": 0.17858333333333334
+            }
+          }
+        },
+        {
+          "strategy": "NEAREST_FIRST",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 93.3841684841718,
+              "min": 89.96138996138995,
+              "max": 97.35849056603773
+            },
+            "critical_fulfilled_pct": {
+              "mean": 93.17536481966653,
+              "min": 89.1304347826087,
+              "max": 98.23788546255507
+            },
+            "expired_units": {
+              "mean": 276.1,
+              "min": 222,
+              "max": 319
+            },
+            "shipments": {
+              "mean": 64.2,
+              "min": 58,
+              "max": 71
+            },
+            "total_distance_km": {
+              "mean": 677.169,
+              "min": 601.6,
+              "max": 801.7
+            },
+            "avg_delivery_min": {
+              "mean": 24.807336414977396,
+              "min": 22.381165919282513,
+              "max": 26.794573643410853
+            },
+            "max_delivery_min": {
+              "mean": 77,
+              "min": 55,
+              "max": 91
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 13195.7,
+              "min": 12143,
+              "max": 15120
+            },
+            "runtime_ms_avg": {
+              "mean": 0.7788916666666666,
+              "min": 0.7436666666666667,
+              "max": 0.8645
+            }
+          }
+        },
+        {
+          "strategy": "FEFO_ONLY",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 93.72814930664708,
+              "min": 89.96138996138995,
+              "max": 97.71863117870723
+            },
+            "critical_fulfilled_pct": {
+              "mean": 93.75450910734492,
+              "min": 89.1304347826087,
+              "max": 98.23788546255507
+            },
+            "expired_units": {
+              "mean": 229,
+              "min": 182,
+              "max": 264
+            },
+            "shipments": {
+              "mean": 89.1,
+              "min": 77,
+              "max": 99
+            },
+            "total_distance_km": {
+              "mean": 1651.761,
+              "min": 1450.53,
+              "max": 1857.6
+            },
+            "avg_delivery_min": {
+              "mean": 44.92587124436895,
+              "min": 40.52173913043478,
+              "max": 47.36821705426357
+            },
+            "max_delivery_min": {
+              "mean": 108.5,
+              "min": 87,
+              "max": 119
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 25427.2,
+              "min": 22306,
+              "max": 28346
+            },
+            "runtime_ms_avg": {
+              "mean": 0.7656833333333334,
+              "min": 0.6930000000000001,
+              "max": 0.8440833333333333
+            }
+          }
+        },
+        {
+          "strategy": "BLOODMESH",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 94.07261364085312,
+              "min": 89.96138996138995,
+              "max": 98.11320754716981
+            },
+            "critical_fulfilled_pct": {
+              "mean": 94.624715781333,
+              "min": 89.56521739130434,
+              "max": 100.0
+            },
+            "expired_units": {
+              "mean": 244.6,
+              "min": 205,
+              "max": 279
+            },
+            "shipments": {
+              "mean": 55.6,
+              "min": 48,
+              "max": 62
+            },
+            "total_distance_km": {
+              "mean": 748.962,
+              "min": 531.1,
+              "max": 921.28
+            },
+            "avg_delivery_min": {
+              "mean": 31.77151747690405,
+              "min": 28.26923076923077,
+              "max": 34.94230769230769
+            },
+            "max_delivery_min": {
+              "mean": 86.5,
+              "min": 72,
+              "max": 105
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 13052.9,
+              "min": 10117,
+              "max": 15113
+            },
+            "runtime_ms_avg": {
+              "mean": 91.40488333333333,
+              "min": 60.15258333333333,
+              "max": 159.29975
+            }
+          }
+        }
+      ],
+      "improvement_vs_nearest_first": {
+        "fulfilled_pct": {
+          "pct": 0.7372182757059231,
+          "direction": "better"
+        },
+        "critical_fulfilled_pct": {
+          "pct": 1.5555087597151578,
+          "direction": "better"
+        },
+        "expired_units": {
+          "pct": 11.408909815284327,
+          "direction": "better"
+        },
+        "shipments": {
+          "pct": 13.395638629283491,
+          "direction": "better"
+        },
+        "total_distance_km": {
+          "pct": -10.601932457038053,
+          "direction": "worse"
+        },
+        "avg_delivery_min": {
+          "pct": -28.073070584563208,
+          "direction": "worse"
+        },
+        "max_delivery_min": {
+          "pct": -12.337662337662337,
+          "direction": "worse"
+        },
+        "late_units": {
+          "pct": null,
+          "direction": "equal"
+        },
+        "reserve_violations": {
+          "pct": null,
+          "direction": "equal"
+        },
+        "logistics_cost_inr": {
+          "pct": 1.0821707071242987,
+          "direction": "better"
+        },
+        "runtime_ms_avg": {
+          "pct": -11635.249874287181,
+          "direction": "worse"
+        }
+      }
+    },
+    {
+      "scenario": "MASS_EXPIRY",
+      "strategies": [
+        {
+          "strategy": "INDEPENDENT",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 7.9631895002152175,
+              "min": 5.607476635514018,
+              "max": 13.793103448275861
+            },
+            "critical_fulfilled_pct": {
+              "mean": 5.969029173675054,
+              "min": 2.857142857142857,
+              "max": 9.803921568627452
+            },
+            "expired_units": {
+              "mean": 603.8,
+              "min": 579,
+              "max": 642
+            },
+            "shipments": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "total_distance_km": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "avg_delivery_min": {
+              "mean": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "max_delivery_min": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "runtime_ms_avg": {
+              "mean": 0.09609166666666666,
+              "min": 0.08775,
+              "max": 0.10383333333333333
+            }
+          }
+        },
+        {
+          "strategy": "NEAREST_FIRST",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 85.20623434569009,
+              "min": 67.3076923076923,
+              "max": 93.47826086956522
+            },
+            "critical_fulfilled_pct": {
+              "mean": 78.34677132845252,
+              "min": 50.72463768115942,
+              "max": 90.47619047619048
+            },
+            "expired_units": {
+              "mean": 576.9,
+              "min": 556,
+              "max": 609
+            },
+            "shipments": {
+              "mean": 22,
+              "min": 17,
+              "max": 25
+            },
+            "total_distance_km": {
+              "mean": 203.838,
+              "min": 157.39000000000001,
+              "max": 231.58
+            },
+            "avg_delivery_min": {
+              "mean": 21.768386000217706,
+              "min": 18.397058823529413,
+              "max": 24.06024096385542
+            },
+            "max_delivery_min": {
+              "mean": 66.6,
+              "min": 43,
+              "max": 106
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 4240.2,
+              "min": 3277,
+              "max": 4718
+            },
+            "runtime_ms_avg": {
+              "mean": 0.2996333333333333,
+              "min": 0.27858333333333335,
+              "max": 0.3105
+            }
+          }
+        },
+        {
+          "strategy": "FEFO_ONLY",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 86.55428497261957,
+              "min": 69.23076923076923,
+              "max": 95.65217391304348
+            },
+            "critical_fulfilled_pct": {
+              "mean": 82.21475592294482,
+              "min": 56.52173913043478,
+              "max": 96.82539682539682
+            },
+            "expired_units": {
+              "mean": 553.7,
+              "min": 542,
+              "max": 590
+            },
+            "shipments": {
+              "mean": 38.9,
+              "min": 28,
+              "max": 46
+            },
+            "total_distance_km": {
+              "mean": 706.464,
+              "min": 548.71,
+              "max": 896.62
+            },
+            "avg_delivery_min": {
+              "mean": 39.2759547822278,
+              "min": 35.95348837209303,
+              "max": 43.0722891566265
+            },
+            "max_delivery_min": {
+              "mean": 88.3,
+              "min": 70,
+              "max": 106
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 10954.7,
+              "min": 8288,
+              "max": 13566
+            },
+            "runtime_ms_avg": {
+              "mean": 0.294175,
+              "min": 0.24866666666666667,
+              "max": 0.3395
+            }
+          }
+        },
+        {
+          "strategy": "BLOODMESH",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 87.3540372933762,
+              "min": 69.23076923076923,
+              "max": 95.65217391304348
+            },
+            "critical_fulfilled_pct": {
+              "mean": 84.94141533709016,
+              "min": 56.52173913043478,
+              "max": 96.82539682539682
+            },
+            "expired_units": {
+              "mean": 557.5,
+              "min": 541,
+              "max": 593
+            },
+            "shipments": {
+              "mean": 29.4,
+              "min": 24,
+              "max": 36
+            },
+            "total_distance_km": {
+              "mean": 403.63300000000004,
+              "min": 320.56,
+              "max": 541.22
+            },
+            "avg_delivery_min": {
+              "mean": 29.64825715192797,
+              "min": 25.085714285714285,
+              "max": 33.583333333333336
+            },
+            "max_delivery_min": {
+              "mean": 76.3,
+              "min": 58,
+              "max": 106
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 6977,
+              "min": 5707,
+              "max": 8713
+            },
+            "runtime_ms_avg": {
+              "mean": 87.57135,
+              "min": 35.3435,
+              "max": 284.873
+            }
+          }
+        }
+      ],
+      "improvement_vs_nearest_first": {
+        "fulfilled_pct": {
+          "pct": 2.520711030336412,
+          "direction": "better"
+        },
+        "critical_fulfilled_pct": {
+          "pct": 8.417250509266008,
+          "direction": "better"
+        },
+        "expired_units": {
+          "pct": 3.3628011787138115,
+          "direction": "better"
+        },
+        "shipments": {
+          "pct": -33.63636363636363,
+          "direction": "worse"
+        },
+        "total_distance_km": {
+          "pct": -98.01656217192085,
+          "direction": "worse"
+        },
+        "avg_delivery_min": {
+          "pct": -36.19869268962549,
+          "direction": "worse"
+        },
+        "max_delivery_min": {
+          "pct": -14.56456456456457,
+          "direction": "worse"
+        },
+        "late_units": {
+          "pct": null,
+          "direction": "equal"
+        },
+        "reserve_violations": {
+          "pct": null,
+          "direction": "equal"
+        },
+        "logistics_cost_inr": {
+          "pct": -64.54412527710957,
+          "direction": "worse"
+        },
+        "runtime_ms_avg": {
+          "pct": -29126.170875514523,
+          "direction": "worse"
+        }
+      }
+    },
+    {
+      "scenario": "BANK_SHUTDOWN",
+      "strategies": [
+        {
+          "strategy": "INDEPENDENT",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 9.994279320964731,
+              "min": 7.608695652173913,
+              "max": 17.24137931034483
+            },
+            "critical_fulfilled_pct": {
+              "mean": 9.348551810747622,
+              "min": 3.1746031746031744,
+              "max": 15.686274509803921
+            },
+            "expired_units": {
+              "mean": 331.4,
+              "min": 302,
+              "max": 353
+            },
+            "shipments": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "total_distance_km": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "avg_delivery_min": {
+              "mean": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "max_delivery_min": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "runtime_ms_avg": {
+              "mean": 0.10019166666666666,
+              "min": 0.09016666666666667,
+              "max": 0.11591666666666667
+            }
+          }
+        },
+        {
+          "strategy": "NEAREST_FIRST",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 88.32701347785647,
+              "min": 76.92307692307692,
+              "max": 94.4954128440367
+            },
+            "critical_fulfilled_pct": {
+              "mean": 86.70164490758599,
+              "min": 68.1159420289855,
+              "max": 94.28571428571429
+            },
+            "expired_units": {
+              "mean": 319.3,
+              "min": 288,
+              "max": 339
+            },
+            "shipments": {
+              "mean": 25.1,
+              "min": 21,
+              "max": 30
+            },
+            "total_distance_km": {
+              "mean": 262.382,
+              "min": 226.88,
+              "max": 340.23
+            },
+            "avg_delivery_min": {
+              "mean": 26.556787950517396,
+              "min": 22.58108108108108,
+              "max": 29.721649484536083
+            },
+            "max_delivery_min": {
+              "mean": 55.7,
+              "min": 42,
+              "max": 71
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 5137.6,
+              "min": 4372,
+              "max": 6308
+            },
+            "runtime_ms_avg": {
+              "mean": 0.29828333333333334,
+              "min": 0.26425,
+              "max": 0.33108333333333334
+            }
+          }
+        },
+        {
+          "strategy": "FEFO_ONLY",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 88.54206724129733,
+              "min": 76.92307692307692,
+              "max": 94.4954128440367
+            },
+            "critical_fulfilled_pct": {
+              "mean": 87.07201527795635,
+              "min": 68.1159420289855,
+              "max": 94.28571428571429
+            },
+            "expired_units": {
+              "mean": 298.6,
+              "min": 274,
+              "max": 317
+            },
+            "shipments": {
+              "mean": 33.6,
+              "min": 23,
+              "max": 43
+            },
+            "total_distance_km": {
+              "mean": 667.578,
+              "min": 455.78000000000003,
+              "max": 840.73
+            },
+            "avg_delivery_min": {
+              "mean": 46.216035076000324,
+              "min": 42.6875,
+              "max": 49.27906976744186
+            },
+            "max_delivery_min": {
+              "mean": 95.5,
+              "min": 77,
+              "max": 119
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 10037.3,
+              "min": 6860,
+              "max": 12708
+            },
+            "runtime_ms_avg": {
+              "mean": 0.3304666666666667,
+              "min": 0.24875,
+              "max": 0.44958333333333333
+            }
+          }
+        },
+        {
+          "strategy": "BLOODMESH",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 88.4345403595769,
+              "min": 76.92307692307692,
+              "max": 94.4954128440367
+            },
+            "critical_fulfilled_pct": {
+              "mean": 86.88683009277118,
+              "min": 68.1159420289855,
+              "max": 94.28571428571429
+            },
+            "expired_units": {
+              "mean": 305.5,
+              "min": 279,
+              "max": 327
+            },
+            "shipments": {
+              "mean": 20.2,
+              "min": 17,
+              "max": 24
+            },
+            "total_distance_km": {
+              "mean": 303.04,
+              "min": 218.36,
+              "max": 383.3
+            },
+            "avg_delivery_min": {
+              "mean": 33.68771223628655,
+              "min": 29.513513513513512,
+              "max": 37.082352941176474
+            },
+            "max_delivery_min": {
+              "mean": 76.7,
+              "min": 57,
+              "max": 119
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 5052.5,
+              "min": 3887,
+              "max": 6236
+            },
+            "runtime_ms_avg": {
+              "mean": 42.694341666666666,
+              "min": 11.46975,
+              "max": 216.29891666666666
+            }
+          }
+        }
+      ],
+      "improvement_vs_nearest_first": {
+        "fulfilled_pct": {
+          "pct": 0.12173725510077245,
+          "direction": "better"
+        },
+        "critical_fulfilled_pct": {
+          "pct": 0.21358901019995252,
+          "direction": "better"
+        },
+        "expired_units": {
+          "pct": 4.321954274976514,
+          "direction": "better"
+        },
+        "shipments": {
+          "pct": 19.521912350597617,
+          "direction": "better"
+        },
+        "total_distance_km": {
+          "pct": -15.495727603265474,
+          "direction": "worse"
+        },
+        "avg_delivery_min": {
+          "pct": -26.851606824801358,
+          "direction": "worse"
+        },
+        "max_delivery_min": {
+          "pct": -37.70197486535009,
+          "direction": "worse"
+        },
+        "late_units": {
+          "pct": null,
+          "direction": "equal"
+        },
+        "reserve_violations": {
+          "pct": null,
+          "direction": "equal"
+        },
+        "logistics_cost_inr": {
+          "pct": 1.6564154469012837,
+          "direction": "better"
+        },
+        "runtime_ms_avg": {
+          "pct": -14213.351399675925,
+          "direction": "worse"
+        }
+      }
+    },
+    {
+      "scenario": "TRAFFIC_CONGESTION",
+      "strategies": [
+        {
+          "strategy": "INDEPENDENT",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 9.994279320964731,
+              "min": 7.608695652173913,
+              "max": 17.24137931034483
+            },
+            "critical_fulfilled_pct": {
+              "mean": 9.348551810747622,
+              "min": 3.1746031746031744,
+              "max": 15.686274509803921
+            },
+            "expired_units": {
+              "mean": 328.3,
+              "min": 301,
+              "max": 349
+            },
+            "shipments": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "total_distance_km": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "avg_delivery_min": {
+              "mean": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "max_delivery_min": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "runtime_ms_avg": {
+              "mean": 0.09739166666666667,
+              "min": 0.08883333333333333,
+              "max": 0.1065
+            }
+          }
+        },
+        {
+          "strategy": "NEAREST_FIRST",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 87.65717243536179,
+              "min": 73.07692307692308,
+              "max": 95.65217391304348
+            },
+            "critical_fulfilled_pct": {
+              "mean": 82.33799410261538,
+              "min": 59.42028985507246,
+              "max": 93.65079365079364
+            },
+            "expired_units": {
+              "mean": 313.4,
+              "min": 287,
+              "max": 330
+            },
+            "shipments": {
+              "mean": 22.3,
+              "min": 17,
+              "max": 26
+            },
+            "total_distance_km": {
+              "mean": 171.248,
+              "min": 130.04,
+              "max": 224.03
+            },
+            "avg_delivery_min": {
+              "mean": 55.672989529631394,
+              "min": 48.30263157894737,
+              "max": 61.25581395348837
+            },
+            "max_delivery_min": {
+              "mean": 127.3,
+              "min": 125,
+              "max": 145
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 3944.7,
+              "min": 3002,
+              "max": 4842
+            },
+            "runtime_ms_avg": {
+              "mean": 0.31480833333333336,
+              "min": 0.26875,
+              "max": 0.32608333333333334
+            }
+          }
+        },
+        {
+          "strategy": "FEFO_ONLY",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 87.75063037928702,
+              "min": 73.07692307692308,
+              "max": 95.65217391304348
+            },
+            "critical_fulfilled_pct": {
+              "mean": 82.49928442519602,
+              "min": 59.42028985507246,
+              "max": 93.65079365079364
+            },
+            "expired_units": {
+              "mean": 296.3,
+              "min": 268,
+              "max": 319
+            },
+            "shipments": {
+              "mean": 33.8,
+              "min": 25,
+              "max": 42
+            },
+            "total_distance_km": {
+              "mean": 547.009,
+              "min": 413.71,
+              "max": 705.91
+            },
+            "avg_delivery_min": {
+              "mean": 112.35447784681921,
+              "min": 100.10843373493977,
+              "max": 124.26373626373626
+            },
+            "max_delivery_min": {
+              "mean": 248.7,
+              "min": 209,
+              "max": 292
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 8851.2,
+              "min": 6637,
+              "max": 11260
+            },
+            "runtime_ms_avg": {
+              "mean": 0.31290833333333334,
+              "min": 0.25658333333333333,
+              "max": 0.37825000000000003
+            }
+          }
+        },
+        {
+          "strategy": "BLOODMESH",
+          "metrics": {
+            "fulfilled_pct": {
+              "mean": 89.80497538304789,
+              "min": 75.0,
+              "max": 97.82608695652173
+            },
+            "critical_fulfilled_pct": {
+              "mean": 88.93263811125304,
+              "min": 65.21739130434783,
+              "max": 100.0
+            },
+            "expired_units": {
+              "mean": 300.1,
+              "min": 277,
+              "max": 319
+            },
+            "shipments": {
+              "mean": 22.1,
+              "min": 17,
+              "max": 28
+            },
+            "total_distance_km": {
+              "mean": 232.045,
+              "min": 167.19,
+              "max": 315.91
+            },
+            "avg_delivery_min": {
+              "mean": 71.76439873382638,
+              "min": 65.45679012345678,
+              "max": 80.2127659574468
+            },
+            "max_delivery_min": {
+              "mean": 195.1,
+              "min": 165,
+              "max": 229
+            },
+            "late_units": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "reserve_violations": {
+              "mean": 0,
+              "min": 0,
+              "max": 0
+            },
+            "logistics_cost_inr": {
+              "mean": 4532.7,
+              "min": 3373,
+              "max": 5961
+            },
+            "runtime_ms_avg": {
+              "mean": 17.152375,
+              "min": 10.123833333333334,
+              "max": 42.51983333333333
+            }
+          }
+        }
+      ],
+      "improvement_vs_nearest_first": {
+        "fulfilled_pct": {
+          "pct": 2.450230697630462,
+          "direction": "better"
+        },
+        "critical_fulfilled_pct": {
+          "pct": 8.009235688227903,
+          "direction": "better"
+        },
+        "expired_units": {
+          "pct": 4.243777919591562,
+          "direction": "better"
+        },
+        "shipments": {
+          "pct": 0.896860986547082,
+          "direction": "better"
+        },
+        "total_distance_km": {
+          "pct": -35.502312435765674,
+          "direction": "worse"
+        },
+        "avg_delivery_min": {
+          "pct": -28.903440142423996,
+          "direction": "worse"
+        },
+        "max_delivery_min": {
+          "pct": -53.26001571091909,
+          "direction": "worse"
+        },
+        "late_units": {
+          "pct": null,
+          "direction": "equal"
+        },
+        "reserve_violations": {
+          "pct": null,
+          "direction": "equal"
+        },
+        "logistics_cost_inr": {
+          "pct": -14.906076507719218,
+          "direction": "worse"
+        },
+        "runtime_ms_avg": {
+          "pct": -5348.5136458691795,
+          "direction": "worse"
+        }
+      }
+    }
+  ],
+  "notes": [
+    "Simulated on synthetic data. Runtime varies with host load.",
+    "NORMAL equal vs nearest-first: late_units, reserve_violations",
+    "NORMAL worse vs nearest-first: total_distance_km, avg_delivery_min, max_delivery_min, logistics_cost_inr, runtime_ms_avg",
+    "MULTI_EMERGENCY equal vs nearest-first: late_units, reserve_violations",
+    "MULTI_EMERGENCY worse vs nearest-first: total_distance_km, avg_delivery_min, max_delivery_min, runtime_ms_avg",
+    "MASS_EXPIRY equal vs nearest-first: late_units, reserve_violations",
+    "MASS_EXPIRY worse vs nearest-first: shipments, total_distance_km, avg_delivery_min, max_delivery_min, logistics_cost_inr, runtime_ms_avg",
+    "BANK_SHUTDOWN equal vs nearest-first: late_units, reserve_violations",
+    "BANK_SHUTDOWN worse vs nearest-first: total_distance_km, avg_delivery_min, max_delivery_min, runtime_ms_avg",
+    "TRAFFIC_CONGESTION equal vs nearest-first: late_units, reserve_violations",
+    "TRAFFIC_CONGESTION worse vs nearest-first: total_distance_km, avg_delivery_min, max_delivery_min, logistics_cost_inr, runtime_ms_avg"
+  ],
+  "id": 1
+}
