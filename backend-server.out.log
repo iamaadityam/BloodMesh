@@ -104,3 +104,5 @@ INFO:     127.0.0.1:13545 - "GET /health HTTP/1.1" 404 Not Found
 INFO:     127.0.0.1:12375 - "GET /health HTTP/1.1" 404 Not Found
 INFO:     127.0.0.1:30767 - "GET /health HTTP/1.1" 404 Not Found
 INFO:     127.0.0.1:30770 - "GET /health HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:63333 - "GET /health HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:64121 - "GET /health HTTP/1.1" 404 Not Found
