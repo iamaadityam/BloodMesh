@@ -18,6 +18,17 @@ const STATUS_COLOR: Record<string, string> = {
   UNAVAILABLE: '#64748B',
 }
 
+<<<<<<< Updated upstream
+=======
+const STATUS_LABEL: Record<string, string> = {
+  SURPLUS: 'Stock available',
+  BALANCED: 'Balanced',
+  AT_RISK: 'Needs attention',
+  SHORTAGE: 'Shortage',
+  UNAVAILABLE: 'Unavailable',
+}
+
+>>>>>>> Stashed changes
 export function NetworkMap({
   institutions,
   transfers,
@@ -104,7 +115,11 @@ export function NetworkMap({
       marker.bindTooltip(
         `<div style="font-size:12px">
           <strong>${inst.name}</strong><br/>
+<<<<<<< Updated upstream
           ${inst.type} · ${inst.status_summary}<br/>
+=======
+          ${inst.type === 'BLOOD_BANK' ? 'Blood bank' : 'Hospital'} · ${STATUS_LABEL[inst.status_summary] ?? inst.status_summary}<br/>
+>>>>>>> Stashed changes
           Stock: ${inst.total_units}u · Demand: ${inst.open_demand_units}u
         </div>`,
       )
@@ -125,6 +140,7 @@ export function NetworkMap({
       <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-[#0B1F3A]">
+<<<<<<< Updated upstream
             Network Topology &amp; Redistribution Edges
           </h2>
           <p className="text-xs text-slate-500">
@@ -134,12 +150,27 @@ export function NetworkMap({
         <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Surplus
+=======
+            Facility network map
+          </h2>
+          <p className="text-xs text-slate-500">
+            Demo facilities near Delhi · Map locations are approximate
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Stock available
+>>>>>>> Stashed changes
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-[#0B1F3A]" /> Balanced
           </span>
           <span className="inline-flex items-center gap-1.5">
+<<<<<<< Updated upstream
             <span className="h-2.5 w-2.5 rounded-full bg-amber-600" /> At Risk
+=======
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-600" /> Needs attention
+>>>>>>> Stashed changes
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-[#D62839]" /> Shortage
@@ -149,17 +180,45 @@ export function NetworkMap({
 
       <div ref={containerRef} className="h-[360px] w-full z-0" />
 
+<<<<<<< Updated upstream
+=======
+      <details className="bm-facility-directory">
+        <summary>Browse facilities ({institutions.length})</summary>
+        <div className="bm-facility-list">
+          {institutions.map((inst) => (
+            <button
+              key={inst.id}
+              type="button"
+              aria-pressed={selectedInst?.id === inst.id}
+              onClick={() => setSelectedInst(inst)}
+              className="bm-facility-link"
+            >
+              <span className="bm-facility-link-name">{inst.name}</span>
+              <span className="bm-facility-link-meta">{inst.type === 'BLOOD_BANK' ? 'Blood bank' : 'Hospital'} · {inst.total_units} units</span>
+            </button>
+          ))}
+        </div>
+      </details>
+
+>>>>>>> Stashed changes
       {selectedInst && (
         <div className="px-5 py-3 bg-[#F3F5F8] border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5">
             <span className="font-semibold text-[#0B1F3A]">{selectedInst.name}</span>
+<<<<<<< Updated upstream
             <Badge tone="outline">{selectedInst.type}</Badge>
             <Badge tone={statusTone(selectedInst.status_summary)}>
               {selectedInst.status_summary}
+=======
+            <Badge tone="outline">{selectedInst.type === 'BLOOD_BANK' ? 'Blood bank' : 'Hospital'}</Badge>
+            <Badge tone={statusTone(selectedInst.status_summary)}>
+              {STATUS_LABEL[selectedInst.status_summary] ?? selectedInst.status_summary}
+>>>>>>> Stashed changes
             </Badge>
           </div>
           <div className="flex items-center gap-4 text-slate-600">
             <span>
+<<<<<<< Updated upstream
               Total Stock: <strong className="text-[#0B1F3A]">{selectedInst.total_units}u</strong>
             </span>
             <span>
@@ -169,6 +228,17 @@ export function NetworkMap({
             <span>
               Open Demand:{' '}
               <strong className="text-[#D62839]">{selectedInst.open_demand_units}u</strong>
+=======
+              Total stock: <strong className="text-[#0B1F3A]">{selectedInst.total_units} units</strong>
+            </span>
+            <span>
+              Available to share:{' '}
+              <strong className="text-[#0B1F3A]">{selectedInst.transferable_units} units</strong>
+            </span>
+            <span>
+              Still needed:{' '}
+              <strong className="text-[#D62839]">{selectedInst.open_demand_units} units</strong>
+>>>>>>> Stashed changes
             </span>
             <button
               type="button"

@@ -31,8 +31,26 @@ const STATUS_TABS: Array<'ALL' | TransferStatus> = [
   'DISPATCHED',
   'RECEIVED',
   'REJECTED',
+<<<<<<< Updated upstream
 ]
 
+=======
+  'CANCELLED',
+  'EXPIRED',
+]
+
+const STATUS_LABELS: Record<'ALL' | TransferStatus, string> = {
+  ALL: 'All',
+  RECOMMENDED: 'Needs approval',
+  APPROVED: 'Approved',
+  DISPATCHED: 'On the way',
+  RECEIVED: 'Received',
+  REJECTED: 'Rejected',
+  CANCELLED: 'Cancelled',
+  EXPIRED: 'Expired',
+}
+
+>>>>>>> Stashed changes
 export function TransfersQueueView({
   role,
   institutions,
@@ -69,38 +87,65 @@ export function TransfersQueueView({
           <button
             type="button"
             onClick={() => setSubView('queue')}
+<<<<<<< Updated upstream
+=======
+            aria-pressed={subView === 'queue'}
+>>>>>>> Stashed changes
             className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
               subView === 'queue'
                 ? 'bg-[#0B1F3A] text-white'
                 : 'bg-[#F3F5F8] text-slate-700 hover:bg-slate-200'
             }`}
           >
+<<<<<<< Updated upstream
             Approval &amp; Dispatch Queue ({transfers.length})
+=======
+            Transfer queue ({transfers.length})
+>>>>>>> Stashed changes
           </button>
           <button
             type="button"
             onClick={() => setSubView('ledger')}
+<<<<<<< Updated upstream
+=======
+            aria-pressed={subView === 'ledger'}
+>>>>>>> Stashed changes
             className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
               subView === 'ledger'
                 ? 'bg-[#0B1F3A] text-white'
                 : 'bg-[#F3F5F8] text-slate-700 hover:bg-slate-200'
             }`}
           >
+<<<<<<< Updated upstream
             Settlement Ledger
+=======
+            Fees &amp; credits
+>>>>>>> Stashed changes
           </button>
           <button
             type="button"
             onClick={() => setSubView('audit')}
+<<<<<<< Updated upstream
+=======
+            aria-pressed={subView === 'audit'}
+>>>>>>> Stashed changes
             className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
               subView === 'audit'
                 ? 'bg-[#0B1F3A] text-white'
                 : 'bg-[#F3F5F8] text-slate-700 hover:bg-slate-200'
             }`}
           >
+<<<<<<< Updated upstream
             Audit Trail
           </button>
         </div>
         <Badge tone="red">HUMAN-IN-THE-LOOP REQUIRED</Badge>
+=======
+            Activity log
+          </button>
+        </div>
+        <Badge tone="red">HUMAN APPROVAL REQUIRED</Badge>
+>>>>>>> Stashed changes
       </div>
 
       {subView === 'queue' && (
@@ -111,13 +156,21 @@ export function TransfersQueueView({
                 key={tab}
                 type="button"
                 onClick={() => setStatusFilter(tab)}
+<<<<<<< Updated upstream
+=======
+                aria-pressed={statusFilter === tab}
+>>>>>>> Stashed changes
                 className={`rounded-md px-3 py-1.5 text-xs font-medium border ${
                   statusFilter === tab
                     ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                 }`}
               >
+<<<<<<< Updated upstream
                 {tab}
+=======
+                {STATUS_LABELS[tab]}
+>>>>>>> Stashed changes
               </button>
             ))}
           </div>
@@ -125,7 +178,11 @@ export function TransfersQueueView({
           <div className="space-y-3">
             {filtered.length === 0 ? (
               <div className="bg-white rounded-lg border border-slate-200 p-8 text-center text-xs text-slate-500">
+<<<<<<< Updated upstream
                 No transfers in status {statusFilter}.
+=======
+                No transfers match “{STATUS_LABELS[statusFilter]}”.
+>>>>>>> Stashed changes
               </div>
             ) : (
               filtered.map((t) => (
@@ -142,14 +199,23 @@ export function TransfersQueueView({
                       <Badge tone="navy">
                         {t.quantity}u · {t.blood_group} {t.component}
                       </Badge>
+<<<<<<< Updated upstream
                       <Badge tone={statusTone(t.status)}>{t.status}</Badge>
                       {t.settlement && <Badge tone="outline">{t.settlement}</Badge>}
+=======
+                      <Badge tone={statusTone(t.status)}>{STATUS_LABELS[t.status]}</Badge>
+                      {t.settlement && <Badge tone="outline">{t.settlement === 'FEE' ? 'Fee' : 'Credit'}</Badge>}
+>>>>>>> Stashed changes
                     </div>
                     <p className="text-xs text-slate-600">{t.explanation}</p>
                     <div className="text-[11px] text-slate-500 flex flex-wrap gap-3">
                       <span>ETA: {t.eta_minutes} min</span>
                       <span>Distance: {t.distance_km} km</span>
+<<<<<<< Updated upstream
                       <span>Expiry Margin: {t.expiry_margin_hours.toFixed(1)} h</span>
+=======
+                      <span>Time before expiry: {t.expiry_margin_hours.toFixed(1)} h</span>
+>>>>>>> Stashed changes
                       <span>Fee: ₹{t.processing_fee_inr}</span>
                     </div>
                   </div>
@@ -165,7 +231,11 @@ export function TransfersQueueView({
                             className="inline-flex items-center gap-1 rounded bg-[#0B1F3A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#142F54] disabled:opacity-50"
                           >
                             <Check className="h-3.5 w-3.5" />
+<<<<<<< Updated upstream
                             Approve (Fee)
+=======
+                            Approve with fee
+>>>>>>> Stashed changes
                           </button>
                           <button
                             type="button"
@@ -173,13 +243,21 @@ export function TransfersQueueView({
                             onClick={() => run(t.id, () => onApprove(t.id, 'CREDIT'))}
                             className="inline-flex items-center gap-1 rounded border border-[#0B1F3A] bg-white px-3 py-1.5 text-xs font-semibold text-[#0B1F3A] hover:bg-slate-50 disabled:opacity-50"
                           >
+<<<<<<< Updated upstream
                             Approve (Credit)
+=======
+                            Approve as credit
+>>>>>>> Stashed changes
                           </button>
                           <button
                             type="button"
                             disabled={busyId === t.id}
                             onClick={() =>
+<<<<<<< Updated upstream
                               run(t.id, () => onReject(t.id, 'Declined by clinical staff'))
+=======
+                              run(t.id, () => onReject(t.id, 'Declined by reviewer'))
+>>>>>>> Stashed changes
                             }
                             className="inline-flex items-center gap-1 rounded border border-[#D62839]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#D62839] hover:bg-[#D62839]/5 disabled:opacity-50"
                           >
@@ -199,7 +277,11 @@ export function TransfersQueueView({
                             className="inline-flex items-center gap-1 rounded bg-[#0B1F3A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#142F54] disabled:opacity-50"
                           >
                             <Truck className="h-3.5 w-3.5" />
+<<<<<<< Updated upstream
                             Dispatch (Checklist OK)
+=======
+                            Mark as dispatched
+>>>>>>> Stashed changes
                           </button>
                           <button
                             type="button"
@@ -235,9 +317,15 @@ export function TransfersQueueView({
       {subView === 'ledger' && (
         <div className="bg-white rounded-lg border border-slate-200 p-5 space-y-3">
           <div className="flex items-center justify-between">
+<<<<<<< Updated upstream
             <h3 className="text-sm font-bold text-[#0B1F3A]">Inter-Facility Settlement Ledger</h3>
             <div className="text-xs font-semibold text-[#0B1F3A]">
               Total Fees: ₹{ledger?.total_fees_inr ?? 0}
+=======
+            <h3 className="text-sm font-bold text-[#0B1F3A]">Fees and credits between facilities</h3>
+            <div className="text-xs font-semibold text-[#0B1F3A]">
+              Total fees: ₹{ledger?.total_fees_inr ?? 0}
+>>>>>>> Stashed changes
             </div>
           </div>
           <table className="w-full text-left text-xs">
@@ -275,7 +363,11 @@ export function TransfersQueueView({
 
       {subView === 'audit' && (
         <div className="bg-white rounded-lg border border-slate-200 p-5">
+<<<<<<< Updated upstream
           <h3 className="text-sm font-bold text-[#0B1F3A] mb-3">Recent Audit Trail</h3>
+=======
+          <h3 className="text-sm font-bold text-[#0B1F3A] mb-3">Recent activity</h3>
+>>>>>>> Stashed changes
           <div className="space-y-2 max-h-[420px] overflow-y-auto">
             {auditLogs.map((log) => (
               <div

@@ -13,6 +13,15 @@ import { Badge, statusTone } from './ui/Badge'
 const BLOOD_GROUPS: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
 const COMPONENTS: ComponentType[] = ['RBC', 'PLATELETS', 'PLASMA', 'CRYO']
 const SCREENING: ScreeningStatus[] = ['CLEARED', 'TESTING', 'QUARANTINED', 'REACTIVE']
+<<<<<<< Updated upstream
+=======
+const SCREENING_LABELS: Record<ScreeningStatus, string> = {
+  CLEARED: 'Cleared for use',
+  TESTING: 'In testing',
+  QUARANTINED: 'Quarantined',
+  REACTIVE: 'Reactive',
+}
+>>>>>>> Stashed changes
 
 interface InventoryViewProps {
   role: Role
@@ -116,12 +125,21 @@ export function InventoryView({
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-[#0B1F3A]">
+<<<<<<< Updated upstream
               Batch Inventory &amp; FEFO Expiry
             </h2>
             <Badge tone="red">SYNTHETIC</Badge>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Sorted earliest-expiring first · Red (&lt;24h), Amber (24–72h), Green (&gt;72h)
+=======
+              Stock batches
+            </h2>
+            <Badge tone="red">DEMO DATA</Badge>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Sorted by soonest expiry · Red: under 24h · Amber: 1–3 days · Green: over 3 days
+>>>>>>> Stashed changes
           </p>
         </div>
 
@@ -132,7 +150,11 @@ export function InventoryView({
             onChange={(e) => setCompFilter(e.target.value)}
             className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
           >
+<<<<<<< Updated upstream
             <option value="">All Components</option>
+=======
+            <option value="">All components</option>
+>>>>>>> Stashed changes
             {COMPONENTS.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -146,7 +168,11 @@ export function InventoryView({
             onChange={(e) => setGroupFilter(e.target.value)}
             className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
           >
+<<<<<<< Updated upstream
             <option value="">All Blood Groups</option>
+=======
+            <option value="">All blood groups</option>
+>>>>>>> Stashed changes
             {BLOOD_GROUPS.map((g) => (
               <option key={g} value={g}>
                 {g}
@@ -160,10 +186,17 @@ export function InventoryView({
             onChange={(e) => setStatusFilter(e.target.value)}
             className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
           >
+<<<<<<< Updated upstream
             <option value="">All Screening</option>
             {SCREENING.map((s) => (
               <option key={s} value={s}>
                 {s}
+=======
+            <option value="">All release statuses</option>
+            {SCREENING.map((s) => (
+              <option key={s} value={s}>
+                {SCREENING_LABELS[s]}
+>>>>>>> Stashed changes
               </option>
             ))}
           </select>
@@ -175,17 +208,30 @@ export function InventoryView({
               onChange={(e) => setOnlyExpiring(e.target.checked)}
               className="rounded border-slate-300"
             />
+<<<<<<< Updated upstream
             Expiring &le;72h
+=======
+            Expiring within 72h
+>>>>>>> Stashed changes
           </label>
 
           {canEdit && (
             <button
               type="button"
               onClick={() => setShowAdd((v) => !v)}
+<<<<<<< Updated upstream
               className="inline-flex items-center gap-1.5 rounded-md bg-[#0B1F3A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#142F54]"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Add Batch</span>
+=======
+              aria-expanded={showAdd}
+              aria-controls="add-stock-batch"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#0B1F3A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#142F54]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{showAdd ? 'Close form' : 'Add stock batch'}</span>
+>>>>>>> Stashed changes
             </button>
           )}
         </div>
@@ -193,6 +239,7 @@ export function InventoryView({
 
       {showAdd && canEdit && (
         <form
+<<<<<<< Updated upstream
           onSubmit={handleAdd}
           className="bg-white rounded-lg border border-[#0B1F3A]/20 p-5 grid grid-cols-2 md:grid-cols-6 gap-3 items-end"
         >
@@ -202,6 +249,23 @@ export function InventoryView({
                 Facility
               </label>
               <select
+=======
+          id="add-stock-batch"
+          onSubmit={handleAdd}
+          className="bg-white rounded-lg border border-[#0B1F3A]/20 p-5 grid grid-cols-2 md:grid-cols-6 gap-3 items-end"
+        >
+          <div className="col-span-2 md:col-span-6">
+            <h3 className="text-sm font-bold text-[#0B1F3A]">Add stock to a facility</h3>
+            <p className="mt-1 text-xs text-slate-500">Only released units can be included in a transfer plan.</p>
+          </div>
+          {role === 'NETWORK_ADMIN' && (
+            <div className="col-span-2 md:col-span-2">
+              <label htmlFor="stock-facility" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Facility
+              </label>
+              <select
+                id="stock-facility"
+>>>>>>> Stashed changes
                 value={formInstId}
                 onChange={(e) => setFormInstId(Number(e.target.value))}
                 className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
@@ -216,8 +280,14 @@ export function InventoryView({
           )}
 
           <div>
+<<<<<<< Updated upstream
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Component</label>
             <select
+=======
+            <label htmlFor="stock-component" className="block text-[11px] font-semibold text-slate-600 mb-1">Component</label>
+            <select
+              id="stock-component"
+>>>>>>> Stashed changes
               value={formComp}
               onChange={(e) => setFormComp(e.target.value as ComponentType)}
               className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
@@ -231,10 +301,18 @@ export function InventoryView({
           </div>
 
           <div>
+<<<<<<< Updated upstream
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
               Blood Group
             </label>
             <select
+=======
+            <label htmlFor="stock-blood-group" className="block text-[11px] font-semibold text-slate-600 mb-1">
+              Blood Group
+            </label>
+            <select
+              id="stock-blood-group"
+>>>>>>> Stashed changes
               value={formGroup}
               onChange={(e) => setFormGroup(e.target.value as BloodGroup)}
               className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
@@ -248,8 +326,14 @@ export function InventoryView({
           </div>
 
           <div>
+<<<<<<< Updated upstream
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Units</label>
             <input
+=======
+            <label htmlFor="stock-units" className="block text-[11px] font-semibold text-slate-600 mb-1">Units</label>
+            <input
+              id="stock-units"
+>>>>>>> Stashed changes
               type="number"
               min={1}
               max={100}
@@ -260,15 +344,25 @@ export function InventoryView({
           </div>
 
           <div>
+<<<<<<< Updated upstream
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Screening</label>
             <select
+=======
+            <label htmlFor="stock-release-status" className="block text-[11px] font-semibold text-slate-600 mb-1">Release status</label>
+            <select
+              id="stock-release-status"
+>>>>>>> Stashed changes
               value={formScreening}
               onChange={(e) => setFormScreening(e.target.value as ScreeningStatus)}
               className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-xs"
             >
               {SCREENING.map((s) => (
                 <option key={s} value={s}>
+<<<<<<< Updated upstream
                   {s}
+=======
+                  {SCREENING_LABELS[s]}
+>>>>>>> Stashed changes
                 </option>
               ))}
             </select>
@@ -351,7 +445,11 @@ export function InventoryView({
                         ))}
                       </select>
                     ) : (
+<<<<<<< Updated upstream
                       <Badge tone={statusTone(b.screening_status)}>{b.screening_status}</Badge>
+=======
+                      <Badge tone={statusTone(b.screening_status)}>{SCREENING_LABELS[b.screening_status]}</Badge>
+>>>>>>> Stashed changes
                     )}
                   </td>
                 </tr>

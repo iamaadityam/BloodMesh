@@ -59,6 +59,17 @@ export function OptimizationHighlight({
   const [expandedAltId, setExpandedAltId] = useState<number | null>(null)
 
   const instName = (id: number) => institutions.find((i) => i.id === id)?.name ?? `Facility #${id}`
+<<<<<<< Updated upstream
+=======
+  const strategyName = (value: Strategy) => ({
+    BLOODMESH: 'Network-wide plan',
+    NEAREST_FIRST: 'Closest facility first',
+    FEFO_ONLY: 'Soonest expiry first',
+    INDEPENDENT: 'Keep facilities separate',
+  })[value]
+  const compatibilityName = (value: CompatMode) =>
+    value === 'STRICT' ? 'Exact blood group only' : 'Compatible blood groups'
+>>>>>>> Stashed changes
 
   const handleAction = async (fn: () => Promise<void>, id: number) => {
     setBusyId(id)
@@ -80,6 +91,7 @@ export function OptimizationHighlight({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base font-bold tracking-tight">
+<<<<<<< Updated upstream
                 Global Optimization Engine Result
               </h2>
               <Badge tone="red">SYNTHETIC</Badge>
@@ -87,6 +99,14 @@ export function OptimizationHighlight({
             <p className="text-xs text-slate-300">
               Deterministic OR-Tools allocation · FEFO + travel-time + compatibility + reserve
               floors
+=======
+                Recommended transfer plan
+              </h2>
+              <Badge tone="red">DEMO DATA</Badge>
+            </div>
+            <p className="text-xs text-slate-300">
+              Checks available stock, expiry, travel time, blood group compatibility, and facility reserves.
+>>>>>>> Stashed changes
             </p>
           </div>
         </div>
@@ -99,10 +119,17 @@ export function OptimizationHighlight({
               onChange={(e) => setStrategy(e.target.value as Strategy)}
               className="rounded bg-[#142F54] border border-white/20 px-2.5 py-1.5 text-xs text-white"
             >
+<<<<<<< Updated upstream
               <option value="BLOODMESH">BLOODMESH (Global)</option>
               <option value="NEAREST_FIRST">NEAREST_FIRST (Baseline)</option>
               <option value="FEFO_ONLY">FEFO_ONLY (Baseline)</option>
               <option value="INDEPENDENT">INDEPENDENT (No Sharing)</option>
+=======
+              <option value="BLOODMESH">Network-wide plan</option>
+              <option value="NEAREST_FIRST">Closest facility first</option>
+              <option value="FEFO_ONLY">Soonest expiry first</option>
+              <option value="INDEPENDENT">Keep facilities separate</option>
+>>>>>>> Stashed changes
             </select>
 
             <select
@@ -111,8 +138,13 @@ export function OptimizationHighlight({
               onChange={(e) => setCompatMode(e.target.value as CompatMode)}
               className="rounded bg-[#142F54] border border-white/20 px-2.5 py-1.5 text-xs text-white"
             >
+<<<<<<< Updated upstream
               <option value="STRICT">STRICT (Exact Match)</option>
               <option value="COMPATIBLE">COMPATIBLE (ABO/Rh)</option>
+=======
+              <option value="STRICT">Exact blood group only</option>
+              <option value="COMPATIBLE">Compatible blood groups</option>
+>>>>>>> Stashed changes
             </select>
 
             <select
@@ -135,7 +167,11 @@ export function OptimizationHighlight({
               className="inline-flex items-center gap-1.5 rounded-md bg-[#D62839] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#b8202f] disabled:opacity-60 shadow-xs"
             >
               <Play className="h-3.5 w-3.5" />
+<<<<<<< Updated upstream
               <span>{running ? 'Solving...' : 'Run Optimization'}</span>
+=======
+                <span>{running ? 'Finding a plan…' : 'Find transfer plan'}</span>
+>>>>>>> Stashed changes
             </button>
           </div>
         )}
@@ -144,17 +180,28 @@ export function OptimizationHighlight({
       {/* Body */}
       {!latestRun ? (
         <div className="p-8 text-center text-sm text-slate-500">
+<<<<<<< Updated upstream
           No optimization run recorded yet.{' '}
           {role === 'NETWORK_ADMIN'
             ? 'Click "Run Optimization" above to compute a global transfer plan.'
             : 'Switch to NETWORK_ADMIN to run global optimization.'}
+=======
+          No transfer plan yet.{' '}
+          {role === 'NETWORK_ADMIN'
+            ? 'Choose your settings above, then find a plan for the network.'
+            : 'A network admin can create a transfer plan for review.'}
+>>>>>>> Stashed changes
         </div>
       ) : (
         <div className="p-6 space-y-5">
           {/* Summary Metrics Row */}
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <div className="rounded-md bg-[#F3F5F8] p-3 border border-slate-200">
+<<<<<<< Updated upstream
               <div className="text-[11px] font-medium text-slate-500 uppercase">Solver Status</div>
+=======
+              <div className="text-[11px] font-medium text-slate-500 uppercase">Plan status</div>
+>>>>>>> Stashed changes
               <div className="mt-1 flex items-center gap-2">
                 <Badge tone={statusTone(latestRun.solver_status)}>{latestRun.solver_status}</Badge>
                 <span className="text-xs text-slate-600">{latestRun.runtime_ms.toFixed(1)} ms</span>
@@ -162,15 +209,25 @@ export function OptimizationHighlight({
             </div>
 
             <div className="rounded-md bg-[#F3F5F8] p-3 border border-slate-200">
+<<<<<<< Updated upstream
               <div className="text-[11px] font-medium text-slate-500 uppercase">Strategy / Mode</div>
               <div className="mt-1 text-sm font-semibold text-[#0B1F3A]">
                 {latestRun.strategy} · {latestRun.compat_mode}
+=======
+              <div className="text-[11px] font-medium text-slate-500 uppercase">Plan settings</div>
+              <div className="mt-1 text-sm font-semibold text-[#0B1F3A]">
+                {strategyName(latestRun.strategy)} · {compatibilityName(latestRun.compat_mode)}
+>>>>>>> Stashed changes
               </div>
             </div>
 
             <div className="rounded-md bg-[#F3F5F8] p-3 border border-slate-200">
               <div className="text-[11px] font-medium text-slate-500 uppercase">
+<<<<<<< Updated upstream
                 Fulfilled / Requested
+=======
+                Units matched
+>>>>>>> Stashed changes
               </div>
               <div className="mt-1 text-sm font-bold text-[#0B1F3A]">
                 {latestRun.totals.fulfilled} / {latestRun.totals.requested} units
@@ -178,7 +235,11 @@ export function OptimizationHighlight({
             </div>
 
             <div className="rounded-md bg-[#F3F5F8] p-3 border border-slate-200">
+<<<<<<< Updated upstream
               <div className="text-[11px] font-medium text-slate-500 uppercase">Unmet Demand</div>
+=======
+              <div className="text-[11px] font-medium text-slate-500 uppercase">Still needed</div>
+>>>>>>> Stashed changes
               <div
                 className={`mt-1 text-sm font-bold ${
                   latestRun.totals.unmet > 0 ? 'text-[#D62839]' : 'text-emerald-700'
@@ -189,7 +250,11 @@ export function OptimizationHighlight({
             </div>
 
             <div className="rounded-md bg-[#F3F5F8] p-3 border border-slate-200">
+<<<<<<< Updated upstream
               <div className="text-[11px] font-medium text-slate-500 uppercase">Run History</div>
+=======
+              <div className="text-[11px] font-medium text-slate-500 uppercase">Previous plans</div>
+>>>>>>> Stashed changes
               <select
                 aria-label="Select Optimization Run"
                 value={latestRun.id}
@@ -199,7 +264,11 @@ export function OptimizationHighlight({
                 {history.length > 0 ? (
                   history.map((h) => (
                     <option key={h.id} value={h.id}>
+<<<<<<< Updated upstream
                       {h.strategy} ({h.totals.fulfilled}/{h.totals.requested}u)
+=======
+                      {strategyName(h.strategy)} · {h.totals.fulfilled}/{h.totals.requested} units
+>>>>>>> Stashed changes
                     </option>
                   ))
                 ) : (
@@ -240,8 +309,12 @@ export function OptimizationHighlight({
           ) : (
             <div className="space-y-3">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+<<<<<<< Updated upstream
                 Proposed Transfer Plan ({latestRun.transfers.length} transfer
                 {latestRun.transfers.length === 1 ? '' : 's'})
+=======
+                Transfers to review ({latestRun.transfers.length})
+>>>>>>> Stashed changes
               </h3>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
                 {latestRun.transfers.map((t: TransferItem) => {
@@ -250,19 +323,37 @@ export function OptimizationHighlight({
                   return (
                     <div
                       key={t.id}
+<<<<<<< Updated upstream
                       onClick={() => onSelectTransferId(isSelected ? null : t.id)}
                       className={`rounded-lg border p-4 transition-all cursor-pointer ${
+=======
+                      className={`rounded-lg border p-4 transition-all ${
+>>>>>>> Stashed changes
                         isSelected
                           ? 'border-[#D62839] bg-[#D62839]/[0.02] shadow-sm'
                           : 'border-slate-200 bg-white hover:border-[#0B1F3A]/40'
                       }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
+<<<<<<< Updated upstream
                         <div className="flex items-center gap-2 text-sm font-semibold text-[#0B1F3A]">
                           <span>{instName(t.source_id)}</span>
                           <ArrowRight className="h-4 w-4 text-slate-400 shrink-0" />
                           <span>{instName(t.destination_id)}</span>
                         </div>
+=======
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          aria-label={`${isSelected ? 'Hide' : 'Show'} route from ${instName(t.source_id)} to ${instName(t.destination_id)} on the map`}
+                          onClick={() => onSelectTransferId(isSelected ? null : t.id)}
+                          className="bm-transfer-route"
+                        >
+                          <span>{instName(t.source_id)}</span>
+                          <ArrowRight className="h-4 w-4 text-slate-400 shrink-0" />
+                          <span>{instName(t.destination_id)}</span>
+                        </button>
+>>>>>>> Stashed changes
                         <div className="flex items-center gap-1.5">
                           <Badge tone="navy">
                             {t.quantity}u · {t.blood_group} {t.component}
@@ -285,7 +376,11 @@ export function OptimizationHighlight({
                           <div className="font-semibold text-[#0B1F3A]">{t.distance_km} km</div>
                         </div>
                         <div className="rounded bg-[#F3F5F8] px-2.5 py-1.5">
+<<<<<<< Updated upstream
                           <div className="text-[10px] text-slate-500">Expiry Margin</div>
+=======
+                          <div className="text-[10px] text-slate-500">Time before expiry</div>
+>>>>>>> Stashed changes
                           <div
                             className={`font-semibold ${
                               t.expiry_margin_hours < 24 ? 'text-[#D62839]' : 'text-[#0B1F3A]'
@@ -313,7 +408,11 @@ export function OptimizationHighlight({
                         <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-[#D62839]">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                           <span>
+<<<<<<< Updated upstream
                             Compatible non-identical substitution — requires clinical sign-off
+=======
+                            Compatibility exception — clinical review required before use
+>>>>>>> Stashed changes
                           </span>
                         </div>
                       )}
@@ -415,7 +514,11 @@ export function OptimizationHighlight({
             <div className="rounded-lg border border-[#D62839]/30 bg-[#D62839]/[0.03] p-4">
               <div className="flex items-center gap-2 text-xs font-bold text-[#D62839] uppercase tracking-wide">
                 <AlertTriangle className="h-4 w-4" />
+<<<<<<< Updated upstream
                 <span>Unmet Demand — Targeted Donation / External Sourcing Needed</span>
+=======
+                <span>Still needed — consider a donation request or outside supply</span>
+>>>>>>> Stashed changes
               </div>
               <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                 {latestRun.unmet.map((u, idx) => (

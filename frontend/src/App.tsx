@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
+<<<<<<< Updated upstream
 import { AlertCircle, CheckCircle2 } from 'lucide-react'
+=======
+import { AlertCircle, ArrowRight, CheckCircle2, Clock3, FileText, Package, Plus } from 'lucide-react'
+>>>>>>> Stashed changes
 import { api, ApiError } from './api/client'
 import { BenchmarkScenarioView } from './components/BenchmarkScenarioView'
 import { InventoryView } from './components/InventoryView'
@@ -35,6 +39,42 @@ import type {
   Urgency,
 } from './types/api'
 
+<<<<<<< Updated upstream
+=======
+const PAGE_COPY: Record<NavTab, { eyebrow: string; title: string; description: string }> = {
+  overview: {
+    eyebrow: 'NETWORK OPERATIONS',
+    title: 'Network overview',
+    description: 'See available stock, open needs, and the next actions for your network.',
+  },
+  inventory: {
+    eyebrow: 'STOCK MANAGEMENT',
+    title: 'Stock & expiry',
+    description: 'Find available batches, check expiry dates, and keep facility stock up to date.',
+  },
+  requests: {
+    eyebrow: 'DEMAND MANAGEMENT',
+    title: 'Blood requests',
+    description: 'Record a facility request and follow its progress through the network.',
+  },
+  transfers: {
+    eyebrow: 'HUMAN REVIEW REQUIRED',
+    title: 'Transfer queue',
+    description: 'Review proposed movements, then track approvals, dispatch, and receipt.',
+  },
+  risks: {
+    eyebrow: 'LOOKING AHEAD',
+    title: 'Forecast & risks',
+    description: 'Spot possible shortages and soon-to-expire stock before they become urgent.',
+  },
+  benchmark: {
+    eyebrow: 'PLANNING TOOLS',
+    title: 'Scenarios',
+    description: 'Explore how the network responds to changing demand and disruptions.',
+  },
+}
+
+>>>>>>> Stashed changes
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview')
   const [actor, setActor] = useState<ActorContext>({ role: 'NETWORK_ADMIN', institutionId: 0 })
@@ -43,6 +83,10 @@ export default function App() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null)
   const [institutions, setInstitutions] = useState<InstitutionSummary[]>([])
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
+=======
+  const [networkRoster, setNetworkRoster] = useState<InstitutionSummary[]>([])
+>>>>>>> Stashed changes
 =======
   const [networkRoster, setNetworkRoster] = useState<InstitutionSummary[]>([])
 >>>>>>> Stashed changes
@@ -70,6 +114,13 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null)
 
+<<<<<<< Updated upstream
+=======
+  const navigateToTab = (tab: NavTab) => {
+    setActiveTab(tab)
+  }
+
+>>>>>>> Stashed changes
   const notify = (msg: string) => {
     setNoticeMsg(msg)
     setErrorMsg(null)
@@ -98,6 +149,12 @@ export default function App() {
         setDashboard(d)
         setInstitutions(insts)
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
+=======
+        if (ctx.role === 'NETWORK_ADMIN') {
+          setNetworkRoster(insts)
+        }
+>>>>>>> Stashed changes
 =======
         if (ctx.role === 'NETWORK_ADMIN') {
           setNetworkRoster(insts)
@@ -145,7 +202,11 @@ export default function App() {
       setDisruption(null)
       setSelectedTransferId(null)
       await refreshAll(actor, horizonHours)
+<<<<<<< Updated upstream
       notify('Synthetic demo network reset to seed 42.')
+=======
+      notify('Demo data has been reset to its starting state.')
+>>>>>>> Stashed changes
     } catch (err) {
       reportError(err)
     } finally {
@@ -163,9 +224,13 @@ export default function App() {
       const run = await api.runOptimization(actor, params)
       setLatestRun(run)
       await refreshAll(actor, horizonHours)
+<<<<<<< Updated upstream
       notify(
         `Optimization (${run.strategy}) finished in ${run.runtime_ms.toFixed(1)} ms: ${run.totals.fulfilled}/${run.totals.requested} units fulfilled.`,
       )
+=======
+      notify(`Transfer plan ready: ${run.totals.fulfilled} of ${run.totals.requested} requested units matched.`)
+>>>>>>> Stashed changes
     } catch (err) {
       reportError(err)
     } finally {
@@ -175,6 +240,7 @@ export default function App() {
 
   const handleSelectRunId = async (runId: string) => {
     try {
+<<<<<<< Updated upstream
 <<<<<<< Updated upstream
       const res = await fetch(`/api/optimization/${runId}`, {
         headers: {
@@ -186,6 +252,10 @@ export default function App() {
         const data = (await res.json()) as OptimizationRunPayload
         setLatestRun(data)
       }
+=======
+      const data = await api.getOptimizationRun(actor, runId)
+      setLatestRun(data)
+>>>>>>> Stashed changes
 =======
       const data = await api.getOptimizationRun(actor, runId)
       setLatestRun(data)
@@ -264,7 +334,11 @@ export default function App() {
     try {
       await api.createInventory(actor, payload)
       await refreshAll(actor, horizonHours)
+<<<<<<< Updated upstream
       notify('Synthetic batch added.')
+=======
+      notify('Stock batch added to the demo data.')
+>>>>>>> Stashed changes
     } catch (err) {
       reportError(err)
     }
@@ -296,9 +370,15 @@ export default function App() {
       const res = await api.createRequest(actor, payload)
       if ('run' in res) {
         setLatestRun(res.run)
+<<<<<<< Updated upstream
         setActiveTab('overview')
         notify(
           `SOS request #${res.request.id} created & optimization run completed (${res.run.totals.fulfilled}/${res.run.totals.requested}u).`,
+=======
+        navigateToTab('overview')
+        notify(
+          `Urgent request #${res.request.id} created. The network matched ${res.run.totals.fulfilled} of ${res.run.totals.requested} units.`,
+>>>>>>> Stashed changes
         )
       } else {
         notify(`Request #${res.id} created.`)
@@ -340,7 +420,11 @@ export default function App() {
     try {
       const res = await api.runBenchmark(actor, params)
       setBenchmark(res)
+<<<<<<< Updated upstream
       notify(`Benchmark (${params.scenario}, ${params.seeds} seeds) completed.`)
+=======
+      notify('Scenario comparison is ready.')
+>>>>>>> Stashed changes
     } catch (err) {
       reportError(err)
     } finally {
@@ -349,7 +433,10 @@ export default function App() {
   }
 
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
 =======
+=======
+>>>>>>> Stashed changes
   const handleDownloadBenchmarkCsv = async (benchmarkId: string) => {
     try {
       const csv = await api.downloadBenchmarkCsv(actor, benchmarkId)
@@ -368,6 +455,9 @@ export default function App() {
   }
 
   const allInstitutions = networkRoster.length > 0 ? networkRoster : institutions
+<<<<<<< Updated upstream
+>>>>>>> Stashed changes
+=======
 >>>>>>> Stashed changes
   const liveTransfersById = new Map(transfers.map((t) => [t.id, t]))
   const syncedLatestRun = latestRun
@@ -381,6 +471,7 @@ export default function App() {
   return (
     <Layout
       activeTab={activeTab}
+<<<<<<< Updated upstream
       onSelectTab={setActiveTab}
       actor={actor}
       onChangeActor={setActor}
@@ -389,13 +480,45 @@ export default function App() {
 =======
       institutions={allInstitutions}
 >>>>>>> Stashed changes
+=======
+      onSelectTab={navigateToTab}
+      actor={actor}
+      onChangeActor={setActor}
+      institutions={allInstitutions}
+>>>>>>> Stashed changes
       health={health}
       onResetDemo={handleResetDemo}
       resetting={resetting}
     >
+<<<<<<< Updated upstream
       <div className="max-w-7xl mx-auto space-y-5">
         {errorMsg && (
           <div className="rounded-md border border-[#D62839]/40 bg-[#D62839]/10 px-4 py-2.5 text-xs text-[#D62839] flex items-center justify-between">
+=======
+      <div className="bm-page-wrap">
+        <div className="bm-page-heading">
+          <div className="bm-page-heading-copy">
+            <p className="bm-eyebrow">{PAGE_COPY[activeTab].eyebrow}</p>
+            <h1>{PAGE_COPY[activeTab].title}</h1>
+            <p className="bm-page-description">{PAGE_COPY[activeTab].description}</p>
+          </div>
+          {activeTab === 'overview' && (
+            <div className="bm-page-actions">
+              <button type="button" className="bm-button bm-button-secondary" onClick={() => navigateToTab('transfers')}>
+                <CheckCircle2 size={17} />
+                <span>Review transfers</span>
+              </button>
+              <button type="button" className="bm-button bm-button-primary" onClick={() => navigateToTab('requests')}>
+                <Plus size={17} />
+                <span>New request</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {errorMsg && (
+          <div className="bm-message bm-message-error" role="alert">
+>>>>>>> Stashed changes
             <div className="flex items-center gap-2 font-medium">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{errorMsg}</span>
@@ -403,7 +526,11 @@ export default function App() {
             <button
               type="button"
               onClick={() => setErrorMsg(null)}
+<<<<<<< Updated upstream
               className="font-semibold hover:underline"
+=======
+              className="bm-message-dismiss"
+>>>>>>> Stashed changes
             >
               Dismiss
             </button>
@@ -411,7 +538,11 @@ export default function App() {
         )}
 
         {noticeMsg && !errorMsg && (
+<<<<<<< Updated upstream
           <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-900 flex items-center justify-between">
+=======
+          <div className="bm-message bm-message-success" role="status">
+>>>>>>> Stashed changes
             <div className="flex items-center gap-2 font-medium">
               <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
               <span>{noticeMsg}</span>
@@ -419,7 +550,11 @@ export default function App() {
             <button
               type="button"
               onClick={() => setNoticeMsg(null)}
+<<<<<<< Updated upstream
               className="font-semibold hover:underline"
+=======
+              className="bm-message-dismiss"
+>>>>>>> Stashed changes
             >
               Dismiss
             </button>
@@ -427,12 +562,22 @@ export default function App() {
         )}
 
         {loading && !dashboard ? (
+<<<<<<< Updated upstream
           <div className="bg-white rounded-lg border border-slate-200 p-12 text-center text-sm text-slate-500">
             Loading BloodMesh synthetic network...
+=======
+          <div className="bm-loading-card" role="status" aria-live="polite">
+            <span className="bm-loading-indicator" aria-hidden="true" />
+            <div>
+              <strong>Connecting to the demo network</strong>
+              <p>Loading facilities, stock, and requests…</p>
+            </div>
+>>>>>>> Stashed changes
           </div>
         ) : (
           <>
             {activeTab === 'overview' && (
+<<<<<<< Updated upstream
               <div className="space-y-6">
                 {/* KPI Strip */}
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
@@ -490,10 +635,47 @@ export default function App() {
                     </div>
                     <div className="text-[11px] text-slate-400 mt-0.5">awaiting action</div>
                   </div>
+=======
+              <div className="bm-overview-content">
+                <div className="bm-section-heading">
+                  <div>
+                    <h2>Today at a glance</h2>
+                    <p>Key numbers from across the demo network</p>
+                  </div>
+                  <span className="bm-demo-pill"><span /> Sample network</span>
+                </div>
+
+                <div className="bm-stat-grid">
+                  <button type="button" className="bm-stat-card" onClick={() => navigateToTab('inventory')}>
+                    <span className="bm-stat-icon bm-stat-icon-blue"><Package size={19} /></span>
+                    <span className="bm-stat-label">Total stock</span>
+                    <strong>{dashboard?.total_units ?? 0}</strong>
+                    <span className="bm-stat-hint">units across all facilities <ArrowRight size={14} /></span>
+                  </button>
+                  <button type="button" className="bm-stat-card" onClick={() => navigateToTab('requests')}>
+                    <span className="bm-stat-icon bm-stat-icon-red"><FileText size={19} /></span>
+                    <span className="bm-stat-label">Still needed</span>
+                    <strong className="bm-stat-alert">{dashboard?.unmet_units ?? 0}</strong>
+                    <span className="bm-stat-hint">unfilled units <ArrowRight size={14} /></span>
+                  </button>
+                  <button type="button" className="bm-stat-card" onClick={() => navigateToTab('transfers')}>
+                    <span className="bm-stat-icon bm-stat-icon-green"><CheckCircle2 size={19} /></span>
+                    <span className="bm-stat-label">Needs review</span>
+                    <strong>{dashboard?.pending_transfers ?? 0}</strong>
+                    <span className="bm-stat-hint">proposed transfers <ArrowRight size={14} /></span>
+                  </button>
+                  <button type="button" className="bm-stat-card" onClick={() => navigateToTab('inventory')}>
+                    <span className="bm-stat-icon bm-stat-icon-amber"><Clock3 size={19} /></span>
+                    <span className="bm-stat-label">Expiring soon</span>
+                    <strong className="bm-stat-warn">{dashboard?.near_expiry_units ?? 0}</strong>
+                    <span className="bm-stat-hint">units within 72 hours <ArrowRight size={14} /></span>
+                  </button>
+>>>>>>> Stashed changes
                 </div>
 
                 {/* Alerts */}
                 {dashboard && dashboard.alerts.length > 0 && (
+<<<<<<< Updated upstream
                   <div className="flex flex-wrap gap-2">
                     {dashboard.alerts.map((a, idx) => (
                       <div
@@ -515,6 +697,32 @@ export default function App() {
                       </div>
                     ))}
                   </div>
+=======
+                  <section className="bm-alert-region" aria-label="Network alerts">
+                    <h2>Needs attention</h2>
+                    <div className="bm-alert-list">
+                      {dashboard.alerts.map((a, idx) => (
+                        <div
+                          key={idx}
+                          className={`bm-alert-item ${a.severity === 'CRITICAL' ? 'is-critical' : a.severity === 'WARNING' ? 'is-warning' : ''}`}
+                        >
+                          <Badge
+                            tone={
+                              a.severity === 'CRITICAL'
+                                ? 'red'
+                                : a.severity === 'WARNING'
+                                  ? 'amber'
+                                  : 'navy'
+                            }
+                          >
+                            {a.severity}
+                          </Badge>
+                          <span className="text-slate-700">{a.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+>>>>>>> Stashed changes
                 )}
 
                 {/* Visual Highlight: Optimization Result */}
@@ -547,7 +755,11 @@ export default function App() {
                 role={actor.role}
                 actorInstitutionId={actor.institutionId}
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
                 institutions={institutions}
+=======
+                institutions={allInstitutions}
+>>>>>>> Stashed changes
 =======
                 institutions={allInstitutions}
 >>>>>>> Stashed changes
@@ -562,7 +774,11 @@ export default function App() {
                 role={actor.role}
                 actorInstitutionId={actor.institutionId}
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
                 institutions={institutions}
+=======
+                institutions={allInstitutions}
+>>>>>>> Stashed changes
 =======
                 institutions={allInstitutions}
 >>>>>>> Stashed changes
@@ -575,7 +791,11 @@ export default function App() {
               <TransfersQueueView
                 role={actor.role}
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
                 institutions={institutions}
+=======
+                institutions={allInstitutions}
+>>>>>>> Stashed changes
 =======
                 institutions={allInstitutions}
 >>>>>>> Stashed changes
@@ -595,7 +815,11 @@ export default function App() {
                 dashboard={dashboard}
                 risks={risks}
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
                 institutions={institutions}
+=======
+                institutions={allInstitutions}
+>>>>>>> Stashed changes
 =======
                 institutions={allInstitutions}
 >>>>>>> Stashed changes
@@ -608,7 +832,11 @@ export default function App() {
               <BenchmarkScenarioView
                 role={actor.role}
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
                 institutions={institutions}
+=======
+                institutions={allInstitutions}
+>>>>>>> Stashed changes
 =======
                 institutions={allInstitutions}
 >>>>>>> Stashed changes
@@ -619,6 +847,10 @@ export default function App() {
                 onRunBenchmark={handleRunBenchmark}
                 onRunDisruption={handleRunDisruption}
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
+=======
+                onDownloadCsv={handleDownloadBenchmarkCsv}
+>>>>>>> Stashed changes
 =======
                 onDownloadCsv={handleDownloadBenchmarkCsv}
 >>>>>>> Stashed changes

@@ -203,11 +203,17 @@ export const api = {
   },
 
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
 =======
+=======
+>>>>>>> Stashed changes
   getOptimizationRun(actor: ActorContext, runId: string) {
     return request<OptimizationRunPayload>(`/api/optimization/${encodeURIComponent(runId)}`, actor)
   },
 
+<<<<<<< Updated upstream
+>>>>>>> Stashed changes
+=======
 >>>>>>> Stashed changes
   transfers(actor: ActorContext, status?: string) {
     const qs = status ? `?status=${encodeURIComponent(status)}` : ''
@@ -301,9 +307,12 @@ export const api = {
   },
 
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
   benchmarkCsvUrl(benchmarkId: string) {
     return `${API_BASE}/api/benchmark/${benchmarkId}/csv`
 =======
+=======
+>>>>>>> Stashed changes
   async downloadBenchmarkCsv(actor: ActorContext, benchmarkId: string) {
     const res = await fetch(`${API_BASE}/api/benchmark/${encodeURIComponent(benchmarkId)}/csv`, {
       headers: {
@@ -315,6 +324,9 @@ export const api = {
       throw new ApiError(res.status, 'csv_download_failed', `Failed to download CSV (${res.status})`)
     }
     return res.text()
+<<<<<<< Updated upstream
+>>>>>>> Stashed changes
+=======
 >>>>>>> Stashed changes
   },
 }

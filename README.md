@@ -1,4 +1,5 @@
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
 # BloodMesh Backend
 
 Offline decision-support demo for a fictional Delhi NCR blood redistribution network. The seeded institution names and inventory are synthetic. Coordinates are approximate real-area references and are marked **verify before use** in [data/institutions.json](data/institutions.json). This is not a clinical system; qualified staff retain compatibility, crossmatch, and all clinical decisions. Recommendations do not alter inventory until a human approves them.
@@ -49,6 +50,8 @@ For a Python 3.12 interpreter not named `python`, set `PYTHON` in your shell and
 - `backend/app/simulation/`: copied-state seeded comparison and safe CSV export.
 - `docs/ALGORITHM.md`, `docs/LIMITATIONS.md`: objectives, assumptions, and limits.
 =======
+=======
+>>>>>>> Stashed changes
 # BloodMesh
 
 **Intelligent blood supply chain optimization.**
@@ -269,4 +272,7 @@ To be decided.
 ## Team
 
 Team and contact details: _add here_.
+<<<<<<< Updated upstream
+>>>>>>> Stashed changes
+=======
 >>>>>>> Stashed changes

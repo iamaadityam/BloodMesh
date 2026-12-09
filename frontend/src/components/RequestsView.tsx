@@ -13,6 +13,14 @@ import { Badge, urgencyTone } from './ui/Badge'
 const BLOOD_GROUPS: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
 const COMPONENTS: ComponentType[] = ['RBC', 'PLATELETS', 'PLASMA', 'CRYO']
 const URGENCIES: Urgency[] = ['CRITICAL', 'URGENT', 'ROUTINE']
+<<<<<<< Updated upstream
+=======
+const URGENCY_LABELS: Record<Urgency, string> = {
+  CRITICAL: 'Critical',
+  URGENT: 'Urgent',
+  ROUTINE: 'Routine',
+}
+>>>>>>> Stashed changes
 
 interface RequestsViewProps {
   role: Role
@@ -79,10 +87,17 @@ export function RequestsView({
       <div className="bg-white rounded-lg border border-slate-200 p-5 h-fit">
         <div className="flex items-center justify-between mb-4">
           <div>
+<<<<<<< Updated upstream
             <h2 className="text-sm font-bold text-[#0B1F3A]">New Blood Request</h2>
             <p className="text-xs text-slate-500">Submit demand or trigger SOS optimization</p>
           </div>
           <Badge tone="red">SYNTHETIC</Badge>
+=======
+            <h2 className="text-sm font-bold text-[#0B1F3A]">Create a request</h2>
+            <p className="text-xs text-slate-500">Tell the network what this facility needs</p>
+          </div>
+          <Badge tone="red">DEMO DATA</Badge>
+>>>>>>> Stashed changes
         </div>
 
         {!canCreate ? (
@@ -94,10 +109,18 @@ export function RequestsView({
           <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
             {role === 'NETWORK_ADMIN' && (
               <div>
+<<<<<<< Updated upstream
                 <label className="block font-semibold text-slate-700 mb-1">
                   Requesting Hospital
                 </label>
                 <select
+=======
+                <label htmlFor="request-hospital" className="block font-semibold text-slate-700 mb-1">
+                  Hospital
+                </label>
+                <select
+                  id="request-hospital"
+>>>>>>> Stashed changes
                   value={instId}
                   onChange={(e) => setInstId(Number(e.target.value))}
                   className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs"
@@ -113,8 +136,14 @@ export function RequestsView({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
+<<<<<<< Updated upstream
                 <label className="block font-semibold text-slate-700 mb-1">Component</label>
                 <select
+=======
+                <label htmlFor="request-component" className="block font-semibold text-slate-700 mb-1">Component</label>
+                <select
+                  id="request-component"
+>>>>>>> Stashed changes
                   value={component}
                   onChange={(e) => setComponent(e.target.value as ComponentType)}
                   className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs"
@@ -127,8 +156,14 @@ export function RequestsView({
                 </select>
               </div>
               <div>
+<<<<<<< Updated upstream
                 <label className="block font-semibold text-slate-700 mb-1">Blood Group</label>
                 <select
+=======
+                <label htmlFor="request-blood-group" className="block font-semibold text-slate-700 mb-1">Blood Group</label>
+                <select
+                  id="request-blood-group"
+>>>>>>> Stashed changes
                   value={bloodGroup}
                   onChange={(e) => setBloodGroup(e.target.value as BloodGroup)}
                   className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs"
@@ -144,8 +179,14 @@ export function RequestsView({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
+<<<<<<< Updated upstream
                 <label className="block font-semibold text-slate-700 mb-1">Units Needed</label>
                 <input
+=======
+                <label htmlFor="request-quantity" className="block font-semibold text-slate-700 mb-1">Units Needed</label>
+                <input
+                  id="request-quantity"
+>>>>>>> Stashed changes
                   type="number"
                   min={1}
                   max={50}
@@ -155,15 +196,25 @@ export function RequestsView({
                 />
               </div>
               <div>
+<<<<<<< Updated upstream
                 <label className="block font-semibold text-slate-700 mb-1">Urgency Tier</label>
                 <select
+=======
+                <label htmlFor="request-urgency" className="block font-semibold text-slate-700 mb-1">How soon is it needed?</label>
+                <select
+                  id="request-urgency"
+>>>>>>> Stashed changes
                   value={urgency}
                   onChange={(e) => setUrgency(e.target.value as Urgency)}
                   className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs"
                 >
                   {URGENCIES.map((u) => (
                     <option key={u} value={u}>
+<<<<<<< Updated upstream
                       {u}
+=======
+                      {URGENCY_LABELS[u]}
+>>>>>>> Stashed changes
                     </option>
                   ))}
                 </select>
@@ -171,10 +222,18 @@ export function RequestsView({
             </div>
 
             <div>
+<<<<<<< Updated upstream
               <label className="block font-semibold text-slate-700 mb-1">
                 Needed Within (hours)
               </label>
               <input
+=======
+              <label htmlFor="request-deadline" className="block font-semibold text-slate-700 mb-1">
+                Needed within (hours)
+              </label>
+              <input
+                id="request-deadline"
+>>>>>>> Stashed changes
                 type="number"
                 min={1}
                 max={168}
@@ -194,10 +253,17 @@ export function RequestsView({
               <div>
                 <div className="font-semibold text-[#D62839] flex items-center gap-1">
                   <AlertCircle className="h-3.5 w-3.5" />
+<<<<<<< Updated upstream
                   Trigger Immediate SOS Optimization
                 </div>
                 <p className="text-[11px] text-slate-600 mt-0.5">
                   Automatically runs global BLOODMESH optimization on submission.
+=======
+                  Check network availability now
+                </div>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  Create this request and immediately check available stock across the network.
+>>>>>>> Stashed changes
                 </p>
               </div>
             </label>
@@ -208,7 +274,11 @@ export function RequestsView({
               className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1F3A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#142F54] disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
+<<<<<<< Updated upstream
               <span>{submitting ? 'Submitting...' : 'Submit Request'}</span>
+=======
+              <span>{submitting ? 'Creating request…' : 'Create blood request'}</span>
+>>>>>>> Stashed changes
             </button>
           </form>
         )}
@@ -218,7 +288,11 @@ export function RequestsView({
       <div className="lg:col-span-2 bg-white rounded-lg border border-slate-200 overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-sm font-bold text-[#0B1F3A]">
+<<<<<<< Updated upstream
             Active &amp; Historical Requests ({requests.length})
+=======
+            All requests ({requests.length})
+>>>>>>> Stashed changes
           </h2>
           <Badge tone="outline">Ordered by deadline</Badge>
         </div>
@@ -239,7 +313,11 @@ export function RequestsView({
               {requests.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+<<<<<<< Updated upstream
                     No requests found for this role scope.
+=======
+                    No requests yet for this facility view.
+>>>>>>> Stashed changes
                   </td>
                 </tr>
               ) : (
@@ -255,7 +333,11 @@ export function RequestsView({
                       </Badge>
                     </td>
                     <td className="px-3 py-2.5">
+<<<<<<< Updated upstream
                       <Badge tone={urgencyTone(r.urgency)}>{r.urgency}</Badge>
+=======
+                      <Badge tone={urgencyTone(r.urgency)}>{URGENCY_LABELS[r.urgency]}</Badge>
+>>>>>>> Stashed changes
                       {r.is_sos && (
                         <span className="ml-1 text-[10px] font-bold text-[#D62839]">SOS</span>
                       )}

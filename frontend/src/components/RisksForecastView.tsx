@@ -57,22 +57,39 @@ export function RisksForecastView({
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-[#0B1F3A]">
+<<<<<<< Updated upstream
               Demand Forecast, Shortage Risks &amp; Expiry Exposure
             </h2>
             <Badge tone="red">SYNTHETIC</Badge>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Projected gaps from weighted moving average demand vs. available stock
+=======
+              Demand and stock outlook
+            </h2>
+            <Badge tone="red">DEMO DATA</Badge>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            A planning estimate based on recent requests and available stock
+>>>>>>> Stashed changes
           </p>
         </div>
 
         <div className="flex items-center gap-2 text-xs">
+<<<<<<< Updated upstream
           <span className="font-medium text-slate-600">Forecast Horizon:</span>
+=======
+          <span className="font-medium text-slate-600">Look ahead:</span>
+>>>>>>> Stashed changes
           {[24, 48, 72, 120].map((h) => (
             <button
               key={h}
               type="button"
               onClick={() => onChangeHorizon(h)}
+<<<<<<< Updated upstream
+=======
+              aria-pressed={horizonHours === h}
+>>>>>>> Stashed changes
               className={`rounded px-2.5 py-1 font-semibold border ${
                 horizonHours === h
                   ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
@@ -89,7 +106,11 @@ export function RisksForecastView({
         {/* Inventory by Blood Group */}
         <div className="bg-white rounded-lg border border-slate-200 p-5">
           <h3 className="text-sm font-bold text-[#0B1F3A] mb-4">
+<<<<<<< Updated upstream
             Available Stock by Blood Group &amp; Component (Synthetic)
+=======
+            Available stock by blood group and component
+>>>>>>> Stashed changes
           </h3>
           <div className="h-[280px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -111,7 +132,11 @@ export function RisksForecastView({
         {/* Projected Shortages */}
         <div className="bg-white rounded-lg border border-slate-200 p-5">
           <h3 className="text-sm font-bold text-[#0B1F3A] mb-4">
+<<<<<<< Updated upstream
             Projected Shortage Gaps ({horizonHours}h Horizon)
+=======
+            Possible shortages in the next {horizonHours} hours
+>>>>>>> Stashed changes
           </h3>
           {shortageChartData.length === 0 ? (
             <div className="h-[280px] flex items-center justify-center text-xs text-slate-500">
@@ -142,9 +167,15 @@ export function RisksForecastView({
       <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-sm font-bold text-[#0B1F3A]">
+<<<<<<< Updated upstream
             Batches Expiring Within 7 Days ({risks?.expiring.length ?? 0})
           </h3>
           <Badge tone="amber">FEFO Priority Candidates</Badge>
+=======
+            Batches expiring within 7 days ({risks?.expiring.length ?? 0})
+          </h3>
+          <Badge tone="amber">Use soonest-expiring stock first</Badge>
+>>>>>>> Stashed changes
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
