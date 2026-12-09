@@ -1,0 +1,24 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  :root {
+    --bm-navy: #0B1F3A;
+    --bm-navy-muted: #142F54;
+    --bm-bg: #F3F5F8;
+    --bm-surface: #FFFFFF;
+    --bm-accent: #D62839;
+    --bm-border: #E2E8F0;
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #F3F5F8;
+    color: #0B1F3A;
+  }
+}
+
+.leaflet-container {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #EAEFF5;
+}

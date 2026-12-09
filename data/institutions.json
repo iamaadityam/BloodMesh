@@ -1,0 +1,111 @@
+{
+  "data_label": "synthetic institution roster",
+  "coordinates_note": "Published facility coordinates used as geographic anchors only. Fictional names, roles, availability and stocks. Verify before use.",
+  "institutions": [
+    {
+      "id": 1,
+      "name": "Meshline North Blood Centre",
+      "type": "BLOOD_BANK",
+      "lat": 28.726862,
+      "lng": 77.052192
+    },
+    {
+      "id": 2,
+      "name": "Civica Red Cell Hub",
+      "type": "BLOOD_BANK",
+      "lat": 28.6394034,
+      "lng": 77.1897723
+    },
+    {
+      "id": 3,
+      "name": "Aravelle Component Bank",
+      "type": "BLOOD_BANK",
+      "lat": 28.439662,
+      "lng": 77.0408766
+    },
+    {
+      "id": 4,
+      "name": "Yamure Regional Blood Centre",
+      "type": "BLOOD_BANK",
+      "lat": 28.63657,
+      "lng": 77.29643
+    },
+    {
+      "id": 5,
+      "name": "Saket Vale Blood Hub",
+      "type": "BLOOD_BANK",
+      "lat": 28.5150625,
+      "lng": 77.2520845
+    },
+    {
+      "id": 6,
+      "name": "Dwarka Bay Blood Centre",
+      "type": "BLOOD_BANK",
+      "lat": 28.588491,
+      "lng": 77.059958
+    },
+    {
+      "id": 7,
+      "name": "Noida Nine Blood Bank",
+      "type": "BLOOD_BANK",
+      "lat": 28.58556,
+      "lng": 77.34949
+    },
+    {
+      "id": 8,
+      "name": "Ridgevale District Blood Centre",
+      "type": "BLOOD_BANK",
+      "lat": 28.7535212,
+      "lng": 77.1948241
+    },
+    {
+      "id": 9,
+      "name": "Northstar Civic Hospital",
+      "type": "HOSPITAL",
+      "lat": 28.646997,
+      "lng": 77.117368
+    },
+    {
+      "id": 10,
+      "name": "Kitevale Medical Centre",
+      "type": "HOSPITAL",
+      "lat": 28.5599083,
+      "lng": 77.1910751
+    },
+    {
+      "id": 11,
+      "name": "Mehra Vale Community Hospital",
+      "type": "HOSPITAL",
+      "lat": 28.4882966,
+      "lng": 77.308494
+    },
+    {
+      "id": 12,
+      "name": "Northstar Grove Hospital",
+      "type": "HOSPITAL",
+      "lat": 28.682501,
+      "lng": 77.052344
+    },
+    {
+      "id": 13,
+      "name": "Farivale Green Hospital",
+      "type": "HOSPITAL",
+      "lat": 28.642639,
+      "lng": 77.277443
+    },
+    {
+      "id": 14,
+      "name": "Ghazi Vale East Hospital",
+      "type": "HOSPITAL",
+      "lat": 28.7092482,
+      "lng": 77.2014924
+    },
+    {
+      "id": 15,
+      "name": "Guru Meadow Hospital",
+      "type": "HOSPITAL",
+      "lat": 28.5822066,
+      "lng": 77.0151296
+    }
+  ]
+}
