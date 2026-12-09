@@ -10,7 +10,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+<<<<<<< Updated upstream
 import { api } from '../api/client'
+=======
+>>>>>>> Stashed changes
 import type {
   BenchmarkResponse,
   BenchmarkScenario,
@@ -41,6 +44,10 @@ interface BenchmarkScenarioViewProps {
     to_id?: number
     traffic_multiplier?: number
   }) => Promise<void>
+<<<<<<< Updated upstream
+=======
+  onDownloadCsv: (benchmarkId: string) => Promise<void>
+>>>>>>> Stashed changes
 }
 
 const SCENARIOS: BenchmarkScenario[] = [
@@ -61,6 +68,10 @@ export function BenchmarkScenarioView({
   runningDisruption,
   onRunBenchmark,
   onRunDisruption,
+<<<<<<< Updated upstream
+=======
+  onDownloadCsv,
+>>>>>>> Stashed changes
 }: BenchmarkScenarioViewProps) {
   const [scenario, setScenario] = useState<BenchmarkScenario>('NORMAL')
   const [seeds, setSeeds] = useState<number>(5)
@@ -291,15 +302,25 @@ export function BenchmarkScenarioView({
               </button>
 
               {benchmark && (
+<<<<<<< Updated upstream
                 <a
                   href={api.benchmarkCsvUrl(benchmark.id)}
                   target="_blank"
                   rel="noreferrer"
+=======
+                <button
+                  type="button"
+                  onClick={() => void onDownloadCsv(benchmark.id)}
+>>>>>>> Stashed changes
                   className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1.5 font-medium text-[#0B1F3A] hover:bg-slate-50"
                 >
                   <Download className="h-3.5 w-3.5" />
                   CSV
+<<<<<<< Updated upstream
                 </a>
+=======
+                </button>
+>>>>>>> Stashed changes
               )}
             </div>
           )}
