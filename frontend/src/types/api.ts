@@ -201,6 +201,9 @@ export interface OptimizationRunPayload {
   shadow_mode?: boolean
 }
 
+/** A plan as the current viewer knows it. A facility has only its own transfers, without the network's figures. */
+export type PlanView = Pick<OptimizationRunPayload, 'id' | 'transfers'> & Partial<OptimizationRunPayload>
+
 export interface FlowDiagnostics {
   solver: string
   nodes: number

@@ -15,11 +15,14 @@ const MORE_ROWS = 50
 interface RisksForecastViewProps {
   risks: RisksResponse | null
   institutions: InstitutionSummary[]
+  /** The look-ahead time that `risks` was loaded for. */
+  loadedHours: number
+  /** The look-ahead time chosen now. */
   horizonHours: number
   onChangeHorizon: (hours: number) => void
 }
 
-export function RisksForecastView({ risks, institutions, horizonHours, onChangeHorizon }: RisksForecastViewProps) {
+export function RisksForecastView({ risks, institutions, loadedHours, horizonHours, onChangeHorizon }: RisksForecastViewProps) {
   const facility = (id: number) => institutions.find((i) => i.id === id)?.name ?? `Facility #${id}`
 
   return (
@@ -27,6 +30,7 @@ export function RisksForecastView({ risks, institutions, horizonHours, onChangeH
       <Shortages
         rows={risks?.projected_shortages ?? null}
         facility={facility}
+        hours={loadedHours}
         horizonHours={horizonHours}
         onChangeHorizon={onChangeHorizon}
       />
@@ -38,17 +42,17 @@ export function RisksForecastView({ risks, institutions, horizonHours, onChangeH
 function Shortages({
   rows,
   facility,
+  hours,
   horizonHours,
   onChangeHorizon,
 }: {
   rows: ProjectedShortageItem[] | null
   facility: (id: number) => string
+  hours: number
   horizonHours: number
   onChangeHorizon: (hours: number) => void
 }) {
   const [limit, setLimit] = useState(FIRST_ROWS)
-  // The rows carry the horizon they were worked out for, which lags the choice while new ones load.
-  const hours = rows?.[0]?.horizon_hours ?? horizonHours
   const units = (rows ?? []).reduce((sum, s) => sum + s.projected_gap_units, 0)
 
   return (

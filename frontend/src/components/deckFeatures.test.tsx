@@ -134,7 +134,7 @@ describe('Pitch-deck feature components', () => {
     render(
       <WorkflowPipeline
         onNavigate={onNavigate}
-        stats={{ stockUnits: 989, projectedGaps: 4, horizonHours: 72, lastRunFulfilled: 54, lastRunRequested: 60, solverLabel: 'ortools_min_cost_flow · OPTIMAL', recommendedTransfers: 25, openDonorAlerts: 2, pendingApproval: 25 }}
+        stats={{ stockUnits: 989, projectedGaps: 4, horizonHours: 72, planResult: '54/60 units matched', solverLabel: 'ortools_min_cost_flow · OPTIMAL', recommendedTransfers: 25, openDonorAlerts: 2, pendingApproval: 25 }}
       />,
     )
     expect(screen.getByText('54/60 units matched')).toBeInTheDocument()

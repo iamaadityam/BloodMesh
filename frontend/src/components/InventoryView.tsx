@@ -11,6 +11,7 @@ import {
   SCREENING_TONE,
   facilityType,
 } from '../lib/labels'
+import { unitsByGroup } from '../lib/stock'
 import type {
   BloodGroup,
   ComponentType,
@@ -18,7 +19,6 @@ import type {
   InventoryBatch,
   Role,
   ScreeningStatus,
-  UnitsByGroup,
 } from '../types/api'
 import { StockBoard } from './StockBoard'
 import { Badge, DemoBadge } from './ui/Badge'
@@ -110,7 +110,7 @@ export function InventoryView({
   const inScope = batches.filter((b) => {
     if (filters.component && b.component !== filters.component) return false
     if (filters.status && b.screening_status !== filters.status) return false
-    if (filters.expiring && b.hours_to_expiry > 72) return false
+    if (filters.expiring && (b.hours_to_expiry <= 0 || b.hours_to_expiry > 72)) return false
     return true
   })
   // The API returns batches soonest expiry first; filtering keeps that order.
@@ -148,7 +148,7 @@ export function InventoryView({
     <Panel
       title="Stock batches"
       tags={<DemoBadge />}
-      note={batches.length > 0 && 'Units available in each group, cleared for use or not. Choose a group to list only its batches.'}
+      note={batches.length > 0 && 'Units not yet expired or reserved, cleared for use or not. Choose a group to list only its batches.'}
       flush
       actions={
         canEdit && (
@@ -346,18 +346,6 @@ export function InventoryView({
         </>
       )}
     </Panel>
-  )
-}
-
-function unitsByGroup(batches: InventoryBatch[]): UnitsByGroup[] {
-  return BLOOD_GROUPS.flatMap((blood_group) =>
-    COMPONENTS.map((component) => ({
-      blood_group,
-      component,
-      units: batches
-        .filter((b) => b.blood_group === blood_group && b.component === component)
-        .reduce((sum, b) => sum + b.quantity_available, 0),
-    })),
   )
 }
 

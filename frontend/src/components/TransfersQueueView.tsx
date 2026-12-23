@@ -29,6 +29,8 @@ interface TransferActions {
 
 interface TransfersQueueViewProps extends TransferActions {
   role: Role
+  tab: QueueTab
+  onSelectTab: (tab: QueueTab) => void
   institutions: InstitutionSummary[]
   transfers: TransferItem[]
   ledger: LedgerResponse | null
@@ -38,10 +40,10 @@ interface TransfersQueueViewProps extends TransferActions {
 }
 
 type InstName = (id: number) => string
-type View = 'queue' | 'ledger' | 'audit'
+export type QueueTab = 'queue' | 'ledger' | 'audit'
 type Filter = 'ALL' | TransferStatus
 
-const VIEWS: Array<{ id: View; label: string }> = [
+const VIEWS: Array<{ id: QueueTab; label: string }> = [
   { id: 'queue', label: 'Transfer queue' },
   { id: 'ledger', label: 'Fees & credits' },
   { id: 'audit', label: 'Activity log' },
@@ -49,8 +51,7 @@ const VIEWS: Array<{ id: View; label: string }> = [
 
 const STATUSES = Object.keys(TRANSFER_LABEL) as TransferStatus[]
 
-export function TransfersQueueView({ role, institutions, transfers, ledger, auditLogs, approvalsPaused = false, ...actions }: TransfersQueueViewProps) {
-  const [view, setView] = useState<View>('queue')
+export function TransfersQueueView({ role, tab, onSelectTab, institutions, transfers, ledger, auditLogs, approvalsPaused = false, ...actions }: TransfersQueueViewProps) {
   // Null until the user filters or acts, so the queue can open on whatever needs approval.
   const [picked, setPicked] = useState<Filter | null>(null)
   const filter = picked ?? (transfers.some((t) => t.status === 'RECOMMENDED') ? 'RECOMMENDED' : 'ALL')
@@ -61,17 +62,17 @@ export function TransfersQueueView({ role, institutions, transfers, ledger, audi
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <div className="bm-tabs" role="group" aria-label="Transfer views">
         {VIEWS.map((v) => (
-          <button key={v.id} type="button" className="bm-tab" aria-pressed={view === v.id} onClick={() => setView(v.id)}>
+          <button key={v.id} type="button" className="bm-tab" aria-pressed={tab === v.id} onClick={() => onSelectTab(v.id)}>
             {v.label}
           </button>
         ))}
       </div>
 
-      {view === 'queue' && (
+      {tab === 'queue' && (
         <QueuePanel role={role} transfers={transfers} instName={instName} filter={filter} onFilter={setPicked} approvalsPaused={approvalsPaused} {...actions} />
       )}
-      {view === 'ledger' && <LedgerPanel ledger={ledger} instName={instName} />}
-      {view === 'audit' && <ActivityPanel logs={auditLogs} instName={instName} />}
+      {tab === 'ledger' && <LedgerPanel ledger={ledger} instName={instName} />}
+      {tab === 'audit' && <ActivityPanel logs={auditLogs} instName={instName} ownOnly={role !== 'NETWORK_ADMIN'} />}
     </div>
   )
 }
@@ -243,7 +244,7 @@ function TransferRow({
         <span className="bm-num text-ink-2">#{t.id}</span>
         <div className="grid justify-items-start gap-0.5">
           <BloodUnits group={t.blood_group} component={t.component} units={t.quantity} />
-          {t.requires_clinical_approval && <Badge tone="warn">Clinician review needed</Badge>}
+          {t.substitution && <Badge tone="warn">Clinician review needed</Badge>}
           <button
             type="button"
             className="bm-link min-h-6 pointer-coarse:min-h-11"
@@ -297,7 +298,7 @@ function TransferRow({
 
       {open && (
         <div id={detailId} className="col-span-full grid grid-cols-[minmax(0,1fr)] gap-3 border-t border-rule pt-3 xl:mt-2 xl:pb-1">
-          {t.requires_clinical_approval && (
+          {t.substitution && (
             <p className="text-warn">Not an exact blood group match. A clinician must review it before use.</p>
           )}
           <p className="max-w-[90ch] text-ink-2">{t.explanation}</p>
@@ -415,13 +416,25 @@ const recordName = (log: AuditLogEntry, instName: InstName) => {
 
 const LOG_PAGE = 25
 
-function ActivityPanel({ logs, instName }: { logs: AuditLogEntry[]; instName: InstName }) {
+/** The API gives a facility only the actions of its own team, even when others act on its transfers. */
+function ActivityPanel({ logs, instName, ownOnly }: { logs: AuditLogEntry[]; instName: InstName; ownOnly: boolean }) {
   const [shown, setShown] = useState(LOG_PAGE)
   return (
-    <Panel title="Recent activity" tags={<DemoBadge />} note="Who did what, newest first." flush>
+    <Panel
+      title="Recent activity"
+      tags={<DemoBadge />}
+      note={
+        ownOnly
+          ? 'What your own team did, newest first. Actions by the network admin and other facilities are not listed.'
+          : 'Who did what, newest first.'
+      }
+      flush
+    >
       {logs.length === 0 ? (
-        <EmptyState title="No activity yet">
-          Approvals, dispatches, receipts and stock changes are listed here as they happen.
+        <EmptyState title={ownOnly ? 'No actions by your team yet' : 'No activity yet'}>
+          {ownOnly
+            ? 'Requests, approvals, dispatches, receipts and stock changes your team makes are listed here.'
+            : 'Approvals, dispatches, receipts and stock changes are listed here as they happen.'}
         </EmptyState>
       ) : (
         <>

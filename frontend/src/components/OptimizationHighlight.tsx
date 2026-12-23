@@ -19,6 +19,7 @@ import type {
   InstitutionSummary,
   OptimizationHistoryItem,
   OptimizationRunPayload,
+  PlanView,
   Role,
   Settlement,
   Strategy,
@@ -36,9 +37,13 @@ interface OptimizationHighlightProps {
   /** The viewer's facility. A blood bank may only approve transfers leaving its own site. */
   actorInstitutionId?: number
   institutions: InstitutionSummary[]
-  latestRun: OptimizationRunPayload | null
-  /** Every transfer in the plan. `latestRun` holds only the viewer's own when a facility is viewing. */
-  planTransfers?: TransferItem[]
+  /** Has totals only for the network admin. A facility sees its own part of the plan. */
+  latestRun: PlanView | null
+  /** Whether a missing plan means that there is none, or that it is not known yet. */
+  planState?: 'ready' | 'loading' | 'failed'
+  onRetryPlan?: () => void
+  /** Every transfer the viewer can see, to find the others that supply the same request. */
+  allTransfers?: TransferItem[]
   history: OptimizationHistoryItem[]
   running: boolean
   onRunOptimization: (params: {
@@ -57,12 +62,16 @@ interface OptimizationHighlightProps {
   approvalsPaused?: boolean
 }
 
+const hasTotals = (run: PlanView): run is OptimizationRunPayload => run.totals !== undefined
+
 export function OptimizationHighlight({
   role,
   actorInstitutionId,
   institutions,
   latestRun,
-  planTransfers = latestRun?.transfers ?? [],
+  planState = 'ready',
+  onRetryPlan,
+  allTransfers = latestRun?.transfers ?? [],
   history,
   running,
   onRunOptimization,
@@ -118,6 +127,7 @@ export function OptimizationHighlight({
   )
 
   const transfers = latestRun?.transfers ?? []
+  const unmet = latestRun?.unmet ?? []
   const selected = transfers.find((t) => t.id === selectedTransferId) ?? transfers[0] ?? null
   const canReview = (t: TransferItem) =>
     isAdmin || (role === 'BLOOD_BANK' && (actorInstitutionId == null || t.source_id === actorInstitutionId))
@@ -144,23 +154,35 @@ export function OptimizationHighlight({
       {!latestRun ? (
         <div className="bm-plan-empty">
           {map}
-          <EmptyState title="No transfer plan yet">
-            {isAdmin
-              ? 'Run the planner to match open requests with stock across the network. Nothing moves until staff approve it.'
-              : 'A network admin can create a transfer plan for review.'}
-          </EmptyState>
+          {planState === 'loading' ? (
+            <p role="status" className="flex min-h-[200px] items-center justify-center gap-3 text-ink-2">
+              <span className="bm-spinner" aria-hidden="true" />
+              Loading the plan…
+            </p>
+          ) : planState === 'failed' ? (
+            <EmptyState title="The plan could not be loaded" action={onRetryPlan && <Button onClick={onRetryPlan}>Try again</Button>}>
+              There may be a plan that is not shown here.
+            </EmptyState>
+          ) : isAdmin ? (
+            <EmptyState title="No transfer plan yet">
+              Run the planner to match open requests with stock across the network. Nothing moves until staff approve it.
+            </EmptyState>
+          ) : (
+            <EmptyState title="No current transfers for your facility">
+              Transfers appear here when a network plan {role === 'HOSPITAL' ? 'brings units to' : 'sends units from'} your
+              facility.
+            </EmptyState>
+          )}
         </div>
       ) : (
         <>
-          <PlanSummary run={latestRun} history={history} onSelectRunId={isAdmin ? onSelectRunId : undefined} networkWide={!isAdmin} />
+          {hasTotals(latestRun) && <PlanSummary run={latestRun} history={history} onSelectRunId={onSelectRunId} />}
 
           {transfers.length === 0 ? (
             <div className="bm-plan-empty">
               {map}
-              <EmptyState title={isAdmin ? 'This plan moves nothing' : 'No transfers for your facility'}>
-                {isAdmin
-                  ? 'Demand may already be met locally, or reserves and expiry dates rule out every route.'
-                  : `The latest network plan does not ${role === 'HOSPITAL' ? 'bring any units here' : 'send any units from here'}.`}
+              <EmptyState title="This plan moves nothing">
+                Demand may already be met locally, or reserves and expiry dates rule out every route.
               </EmptyState>
             </div>
           ) : (
@@ -201,9 +223,16 @@ export function OptimizationHighlight({
                   key={selected.id}
                   transfer={selected}
                   instName={instName}
-                  coSuppliers={planTransfers
-                    .filter((t) => t.id !== selected.id && t.request_ids.some((id) => selected.request_ids.includes(id)))
+                  coSuppliers={allTransfers
+                    .filter(
+                      (t) =>
+                        t.id !== selected.id &&
+                        t.run_id === selected.run_id &&
+                        t.request_ids.some((id) => selected.request_ids.includes(id)),
+                    )
                     .map((t) => t.source_id)}
+                  // A blood bank's own list does not say which other sites supply the same request.
+                  showOthers={role !== 'BLOOD_BANK'}
                   canReview={canReview(selected)}
                   approvalsPaused={approvalsPaused}
                   onApprove={onApproveTransfer}
@@ -214,14 +243,14 @@ export function OptimizationHighlight({
             </div>
           )}
 
-          {latestRun.unmet.length > 0 && (
+          {unmet.length > 0 && (
             <div className="bm-plan-unmet">
               <h3>
                 <AlertTriangle size={16} aria-hidden="true" />
                 Still needed: ask donors or an outside supplier
               </h3>
               <ul>
-                {latestRun.unmet.map((u, idx) => (
+                {unmet.map((u, idx) => (
                   <li key={`${u.request_id}-${idx}`}>
                     {u.blood_group && u.component ? (
                       <BloodUnits group={u.blood_group} component={u.component} units={u.unmet_units ?? u.quantity ?? 0} />
@@ -248,14 +277,10 @@ function PlanSummary({
   run,
   history,
   onSelectRunId,
-  networkWide,
 }: {
   run: OptimizationRunPayload
   history: OptimizationHistoryItem[]
-  /** Left out for facility teams: the API lets only the network admin open earlier plans. */
-  onSelectRunId?: (runId: string) => void
-  /** Say that the totals cover the whole network, when the list below does not. */
-  networkWide: boolean
+  onSelectRunId: (runId: string) => void
 }) {
   const { requested, fulfilled, unmet, by_urgency } = run.totals
   // A run opened from outside the last ten is still the one on screen, so keep it in the list.
@@ -271,7 +296,7 @@ function PlanSummary({
     <div className="bm-plan-summary">
       <div className="bm-plan-matched">
         <p>
-          <strong>{fulfilled}</strong> of {requested} units matched{networkWide && ' across the network'}
+          <strong>{fulfilled}</strong> of {requested} units matched
           {unmet > 0 && <span className="text-critical">, {unmet} still needed</span>}
         </p>
         <Meter value={fulfilled} max={requested} label="Units matched" />
@@ -311,9 +336,7 @@ function PlanSummary({
         </span>
       </div>
 
-      {onSelectRunId && (
-        <Select auto aria-label="Select Optimization Run" title="Previous plans" value={run.id} onValue={onSelectRunId} options={options} />
-      )}
+      <Select auto aria-label="Select Optimization Run" title="Previous plans" value={run.id} onValue={onSelectRunId} options={options} />
     </div>
   )
 }
@@ -322,6 +345,7 @@ function TransferDetail({
   transfer: t,
   instName,
   coSuppliers,
+  showOthers,
   canReview,
   approvalsPaused,
   onApprove,
@@ -332,6 +356,8 @@ function TransferDetail({
   instName: (id: number) => string
   /** Facilities that this plan also uses for the same request. */
   coSuppliers: number[]
+  /** Whether `coSuppliers` is complete enough to say why other facilities were left out. */
+  showOthers: boolean
   canReview: boolean
   approvalsPaused: boolean
   onApprove: (id: number, settlement: Settlement) => Promise<void>
@@ -384,7 +410,7 @@ function TransferDetail({
           <div><dt>Transport</dt><dd>{inr(t.transport_cost_inr)}</dd></div>
         </dl>
 
-        {t.requires_clinical_approval && (
+        {t.substitution && (
           <p className="bm-callout bm-callout-critical">
             <AlertTriangle size={16} aria-hidden="true" />
             <span>Not an exact blood group match. A clinician must review it before use.</span>
@@ -414,7 +440,7 @@ function TransferDetail({
           </details>
         )}
 
-        {ruledOut.size > 0 && (
+        {showOthers && ruledOut.size > 0 && (
           <details className="bm-disclosure">
             <summary>{plural(others.length, 'other facility', 'other facilities')} considered</summary>
             <dl>

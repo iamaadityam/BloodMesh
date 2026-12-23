@@ -1,7 +1,7 @@
 import { useRef, type ComponentProps } from 'react'
 import { AlertTriangle, Info } from 'lucide-react'
 import { reducedMotion } from '../lib/dom'
-import type { BloodGroup, DashboardAlert, DashboardData } from '../types/api'
+import type { BloodGroup, DashboardAlert, DashboardData, UnitsByGroup } from '../types/api'
 import { AllocationBreakdown } from './AllocationBreakdown'
 import { DonorAlertsPanel } from './DonorAlertsPanel'
 import type { NavTab } from './Layout'
@@ -20,6 +20,8 @@ interface OverviewViewProps {
   freeToShare?: number
   /** Cleared units that are still in date and expire within 72 hours. */
   expiringSoon: number
+  /** Counted from the batches, like the board on the stock page. */
+  stock: UnitsByGroup[]
   pipeline: PipelineStats
   plan: Omit<ComponentProps<typeof OptimizationHighlight>, 'map'>
   map: ComponentProps<typeof NetworkMap>
@@ -28,7 +30,7 @@ interface OverviewViewProps {
   onOpenGroup: (group: BloodGroup) => void
 }
 
-export function OverviewView({ dashboard, freeToShare, expiringSoon, pipeline, plan, map, donors, onNavigate, onOpenGroup }: OverviewViewProps) {
+export function OverviewView({ dashboard, freeToShare, expiringSoon, stock, pipeline, plan, map, donors, onNavigate, onOpenGroup }: OverviewViewProps) {
   const planRef = useRef<HTMLDivElement>(null)
   const alerts = (dashboard?.alerts ?? []).filter((a) => !ALREADY_SHOWN.some((p) => p.test(a.text)))
   const breakdown = plan.latestRun?.allocation_breakdown ?? []
@@ -61,9 +63,9 @@ export function OverviewView({ dashboard, freeToShare, expiringSoon, pipeline, p
       {dashboard && (
         <Panel
           title="Stock by blood group"
-          note={`Units ${plan.role === 'NETWORK_ADMIN' ? 'held across the network' : 'your facility holds'}. Choose a group to see its batches.`}
+          note={`Units ${plan.role === 'NETWORK_ADMIN' ? 'across the network' : 'at your facility'} that are not expired or reserved, cleared for use or not. Choose a group to see its batches.`}
         >
-          <StockBoard data={dashboard.units_by_group} onSelect={onOpenGroup} />
+          <StockBoard data={stock} onSelect={onOpenGroup} />
         </Panel>
       )}
     </div>

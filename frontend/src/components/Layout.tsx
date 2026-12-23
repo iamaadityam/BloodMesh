@@ -40,7 +40,10 @@ interface LayoutProps {
   actor: ActorContext
   onChangeActor: (next: ActorContext) => void
   institutions: InstitutionSummary[]
-  health: HealthResponse | null
+  /** Undefined until the first answer, null when the API could not be reached. */
+  health: HealthResponse | null | undefined
+  /** Where the travel times on screen come from. */
+  travelTimes: string
   onResetDemo: () => void
   resetting: boolean
   children: ReactNode
@@ -70,6 +73,7 @@ export function Layout({
   onChangeActor,
   institutions,
   health,
+  travelTimes,
   onResetDemo,
   resetting,
   children,
@@ -203,9 +207,9 @@ export function Layout({
       <div className="bm-status-strip" role="note" inert={menuOpen}>
         <span className="bm-connection">
           <span className={`bm-dot ${connected ? '' : 'is-waiting'}`} aria-hidden="true" />
-          {connected ? 'Connected' : 'Connecting…'}
+          {connected ? 'Connected' : health === undefined ? 'Connecting…' : 'Not connected'}
         </span>
-        <span>{health?.routing_source === 'google_live' ? 'Live travel times' : 'Estimated travel times'}</span>
+        <span>{travelTimes}</span>
         <span>
           <strong>Synthetic demo data.</strong> Staff approve every transfer. Clinical decisions stay with care teams.
         </span>

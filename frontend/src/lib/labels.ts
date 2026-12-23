@@ -48,6 +48,9 @@ export const SCREENING_TONE: Record<ScreeningStatus, Tone> = {
   REACTIVE: 'critical',
 }
 
+/** Transfers that still need someone to act: approve, send or receive. */
+export const LIVE_TRANSFER: ReadonlySet<TransferStatus> = new Set<TransferStatus>(['RECOMMENDED', 'APPROVED', 'DISPATCHED'])
+
 export const TRANSFER_LABEL: Record<TransferStatus, string> = {
   RECOMMENDED: 'Needs approval',
   APPROVED: 'Approved',

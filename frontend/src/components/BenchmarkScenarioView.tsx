@@ -105,6 +105,15 @@ const ALREADY_SHOWN = [
   /was a tie across strategies/,
 ]
 
+/** Metrics on which every strategy scored the same. The API's own notes do not say for which scenario. */
+const ties = (strategies: BenchmarkStrategyResult[]) =>
+  Object.keys(METRIC_NAME)
+    .filter((key) => {
+      const means = strategies.map((s) => s.metrics[key]?.mean)
+      return means[0] !== undefined && means.every((mean) => mean === means[0])
+    })
+    .map((key) => METRIC_NAME[key])
+
 const noTransfers = (m: Measure, s: BenchmarkStrategyResult) => Boolean(m.perShipment) && s.metrics.shipments?.mean === 0
 
 const spread = (m: Measure, s: BenchmarkStrategyResult) => {
@@ -264,9 +273,9 @@ export function BenchmarkScenarioView({
         flush
       >
         {!isAdmin && <NotAllowed>A comparison plans for the whole network, so only a network admin can run one.</NotAllowed>}
-        {runningBenchmark && <Working hasResult={benchmark != null}>Planning the same requests with each strategy.</Working>}
-        {benchmark ? (
-          <BenchmarkResults benchmark={benchmark} onDownloadCsv={isAdmin ? onDownloadCsv : undefined} />
+        {isAdmin && runningBenchmark && <Working hasResult={benchmark != null}>Planning the same requests with each strategy.</Working>}
+        {isAdmin && benchmark ? (
+          <BenchmarkResults benchmark={benchmark} onDownloadCsv={onDownloadCsv} />
         ) : (
           isAdmin &&
           !runningBenchmark && (
@@ -408,11 +417,12 @@ function DisruptionResult({ result, institutions }: { result: DisruptionResponse
   )
 }
 
-function BenchmarkResults({ benchmark, onDownloadCsv }: { benchmark: BenchmarkResponse; onDownloadCsv?: (benchmarkId: string) => Promise<void> }) {
+function BenchmarkResults({ benchmark, onDownloadCsv }: { benchmark: BenchmarkResponse; onDownloadCsv: (benchmarkId: string) => Promise<void> }) {
   const [shown, setShown] = useState<BenchmarkScenario | null>(null)
   const result = benchmark.scenarios.find((s) => s.scenario === shown) ?? benchmark.scenarios[0]
   const notes = benchmark.notes.filter((n) => !ALREADY_SHOWN.some((p) => p.test(n)))
   if (!result) return null
+  const tied = ties(result.strategies)
 
   return (
     <>
@@ -421,11 +431,9 @@ function BenchmarkResults({ benchmark, onDownloadCsv }: { benchmark: BenchmarkRe
           <h3>Results: {SCENARIO_LABEL[result.scenario].toLowerCase()}</h3>
           <p className="text-[13px] text-ink-2">Simulated, not measured. Averages across {plural(benchmark.seeds, 'run')}.</p>
         </div>
-        {onDownloadCsv && (
-          <Button icon={<Download size={15} aria-hidden="true" />} onClick={() => void onDownloadCsv(benchmark.id)}>
-            Download CSV
-          </Button>
-        )}
+        <Button icon={<Download size={15} aria-hidden="true" />} onClick={() => void onDownloadCsv(benchmark.id)}>
+          Download CSV
+        </Button>
       </div>
 
       {benchmark.scenarios.length > 1 && (
@@ -449,6 +457,7 @@ function BenchmarkResults({ benchmark, onDownloadCsv }: { benchmark: BenchmarkRe
         <p className="max-w-[90ch]">
           The smaller figures are the lowest and highest result across the runs. Units expiring unused reach their expiry
           date within the chosen period without being matched.
+          {tied.length > 0 && ` All strategies scored the same on ${tied.join(', ')}.`}
           {notes.length > 0 && ` ${notes.join(' ')}`}
         </p>
       </div>

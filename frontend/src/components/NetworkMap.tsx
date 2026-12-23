@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import { X } from 'lucide-react'
 import { reducedMotion, restoreFocus } from '../lib/dom'
-import { COMPONENT_LABEL, FACILITY_LABEL, FACILITY_TONE, TRANSFER_LABEL, facilityType } from '../lib/labels'
+import { COMPONENT_LABEL, FACILITY_LABEL, FACILITY_TONE, LIVE_TRANSFER, TRANSFER_LABEL, facilityType } from '../lib/labels'
 import { minutes, plural } from '../lib/format'
 import type { InstitutionSummary, TransferItem } from '../types/api'
 import { Badge } from './ui/Badge'
@@ -19,8 +19,6 @@ interface NetworkMapProps {
 
 const ROUTE = '#0b1f3a'
 const SELECTED = '#1b64be'
-/** Finished or refused movements are not drawn: nothing is travelling on those routes. */
-const LIVE = new Set(['RECOMMENDED', 'APPROVED', 'DISPATCHED'])
 
 /** A shallow curve, so routes that share endpoints or cross stay distinguishable. */
 function arc(from: InstitutionSummary, to: InstitutionSummary): Array<[number, number]> {
@@ -109,7 +107,8 @@ export function NetworkMap({ institutions, transfers, selectedTransferId, onSele
     // One line per pair of facilities, weighted by the units moving between them.
     const pairs = new Map<string, TransferItem[]>()
     for (const t of transfers) {
-      if (!LIVE.has(t.status)) continue
+      // Nothing travels on the routes of finished or refused transfers.
+      if (!LIVE_TRANSFER.has(t.status)) continue
       const key = `${t.source_id}-${t.destination_id}`
       pairs.set(key, [...(pairs.get(key) ?? []), t])
     }

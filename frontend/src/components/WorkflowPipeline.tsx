@@ -5,8 +5,8 @@ export interface PipelineStats {
   stockUnits: number
   projectedGaps: number | null
   horizonHours: number
-  lastRunFulfilled: number | null
-  lastRunRequested: number | null
+  /** What the plan on screen achieved, or why there is none. */
+  planResult: string
   solverLabel: string | null
   recommendedTransfers: number
   openDonorAlerts: number
@@ -31,10 +31,7 @@ export function WorkflowPipeline({
   const value: Record<string, string> = {
     inventory: plural(stats.stockUnits, 'unit'),
     forecast: stats.projectedGaps == null ? '—' : `${plural(stats.projectedGaps, 'projected gap')} / ${stats.horizonHours} h`,
-    optimize:
-      stats.lastRunRequested == null
-        ? 'Not run yet'
-        : `${stats.lastRunFulfilled}/${stats.lastRunRequested} units matched`,
+    optimize: stats.planResult,
     redistribute: `${plural(stats.recommendedTransfers, 'transfer')} · ${plural(stats.openDonorAlerts, 'donor alert')}`,
     approve: `${stats.pendingApproval} awaiting review`,
   }
