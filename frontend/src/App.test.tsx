@@ -100,8 +100,8 @@ describe('BloodMesh Frontend Components', () => {
       />,
     )
 
-    expect(screen.getByText('Global Optimization Engine Result')).toBeInTheDocument()
-    expect(screen.getByText('SYNTHETIC')).toBeInTheDocument()
+    expect(screen.getByText('Recommended transfer plan')).toBeInTheDocument()
+    expect(screen.getByText('DEMO DATA')).toBeInTheDocument()
     expect(screen.getByText('OPTIMAL')).toBeInTheDocument()
     expect(
       screen.getByText(

@@ -18,6 +18,7 @@ export type Settlement = 'FEE' | 'CREDIT'
 export type BenchmarkScenario =
   | 'NORMAL'
   | 'MULTI_EMERGENCY'
+  | 'DEMAND_SPIKE'
   | 'MASS_EXPIRY'
   | 'BANK_SHUTDOWN'
   | 'TRAFFIC_CONGESTION'
@@ -196,6 +197,12 @@ export interface OptimizationRunPayload {
   unmet: UnmetItem[]
 }
 
+/**
+ * A plan as the current viewer knows it. A hospital's SOS request returns only the id and that
+ * hospital's transfers, because the network totals are for the network admin.
+ */
+export type PlanView = Pick<OptimizationRunPayload, 'id' | 'transfers'> & Partial<OptimizationRunPayload>
+
 export interface OptimizationHistoryItem {
   id: string
   created_at: string
@@ -275,7 +282,7 @@ export interface BenchmarkStrategyResult {
 }
 
 export interface BenchmarkScenarioResult {
-  scenario: string
+  scenario: BenchmarkScenario
   strategies: BenchmarkStrategyResult[]
   improvement_vs_nearest_first: Record<
     string,

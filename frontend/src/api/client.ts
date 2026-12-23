@@ -187,7 +187,7 @@ export const api = {
     payload: {
       strategy: Strategy
       compat_mode: CompatMode
-      time_budget_s: number
+      time_budget_s?: number
       use_forecast?: boolean
     },
   ) {

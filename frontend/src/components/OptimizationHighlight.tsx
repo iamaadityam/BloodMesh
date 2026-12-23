@@ -1,48 +1,74 @@
-import { useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
+import { AlertTriangle, ArrowRight, Check, Play, X } from 'lucide-react'
 import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-  Cpu,
-  Info,
-  Play,
-  XCircle,
-} from 'lucide-react'
+  COMPAT_LABEL,
+  STRATEGY_LABEL,
+  STRATEGY_SHORT,
+  TRANSFER_LABEL,
+  TRANSFER_TONE,
+  URGENCIES,
+  URGENCY_LABEL,
+  checkLabel,
+  rejectionLabel,
+  unmetReason,
+} from '../lib/labels'
+import { restoreFocus } from '../lib/dom'
+import { dateTime, inr, minutes, plural, remaining } from '../lib/format'
 import type {
   CompatMode,
   InstitutionSummary,
   OptimizationHistoryItem,
   OptimizationRunPayload,
+  PlanView,
   Role,
   Settlement,
   Strategy,
   TransferItem,
 } from '../types/api'
-import { Badge, statusTone } from './ui/Badge'
+import { Badge, DemoBadge } from './ui/Badge'
+import { BloodUnits } from './ui/BloodGroupTag'
+import { Button } from './ui/Button'
+import { Select } from './ui/Field'
+import { Meter } from './ui/Meter'
+import { EmptyState, Panel } from './ui/Panel'
 
 interface OptimizationHighlightProps {
   role: Role
+  /** The viewer's facility. A blood bank may only approve transfers leaving its own site. */
+  actorInstitutionId?: number
   institutions: InstitutionSummary[]
-  latestRun: OptimizationRunPayload | null
+  /** Has totals only for the network admin. A facility sees its own part of the plan. */
+  latestRun: PlanView | null
+  /** Whether a missing plan means that there is none, or that it is not known yet. */
+  planState?: 'ready' | 'loading' | 'failed'
+  onRetryPlan?: () => void
+  /** Every transfer the viewer can see, to find the others that supply the same request. */
+  allTransfers?: TransferItem[]
   history: OptimizationHistoryItem[]
   running: boolean
   onRunOptimization: (params: {
     strategy: Strategy
     compat_mode: CompatMode
-    time_budget_s: number
   }) => void
   onSelectRunId: (runId: string) => void
   onApproveTransfer: (transferId: number, settlement: Settlement) => Promise<void>
   onRejectTransfer: (transferId: number) => Promise<void>
   selectedTransferId: number | null
   onSelectTransferId: (id: number | null) => void
+  /** The network map, shown between the transfer list and the selected transfer. */
+  map?: ReactNode
 }
+
+const hasTotals = (run: PlanView): run is OptimizationRunPayload => run.totals !== undefined
 
 export function OptimizationHighlight({
   role,
+  actorInstitutionId,
   institutions,
   latestRun,
+  planState = 'ready',
+  onRetryPlan,
+  allTransfers = latestRun?.transfers ?? [],
   history,
   running,
   onRunOptimization,
@@ -51,396 +77,394 @@ export function OptimizationHighlight({
   onRejectTransfer,
   selectedTransferId,
   onSelectTransferId,
+  map,
 }: OptimizationHighlightProps) {
   const [strategy, setStrategy] = useState<Strategy>('BLOODMESH')
   const [compatMode, setCompatMode] = useState<CompatMode>('STRICT')
-  const [timeBudget, setTimeBudget] = useState(2)
-  const [busyId, setBusyId] = useState<number | null>(null)
-  const [expandedAltId, setExpandedAltId] = useState<number | null>(null)
 
+  const gridRef = useRef<HTMLDivElement>(null)
+
+  const isAdmin = role === 'NETWORK_ADMIN'
   const instName = (id: number) => institutions.find((i) => i.id === id)?.name ?? `Facility #${id}`
 
-  const handleAction = async (fn: () => Promise<void>, id: number) => {
-    setBusyId(id)
-    try {
-      await fn()
-    } finally {
-      setBusyId(null)
-    }
+  const controls = isAdmin && (
+    <>
+      <Select
+        auto
+        aria-label="Optimization Strategy"
+        value={strategy}
+        onValue={(v) => setStrategy(v as Strategy)}
+        options={(Object.keys(STRATEGY_LABEL) as Strategy[]).map((s) => ({ value: s, label: STRATEGY_LABEL[s] }))}
+      />
+      <Select
+        auto
+        aria-label="Compatibility Mode"
+        value={compatMode}
+        onValue={(v) => setCompatMode(v as CompatMode)}
+        options={(Object.keys(COMPAT_LABEL) as CompatMode[]).map((c) => ({ value: c, label: COMPAT_LABEL[c] }))}
+      />
+      <Button
+        variant="primary"
+        icon={<Play size={14} aria-hidden="true" />}
+        disabled={running}
+        onClick={() => onRunOptimization({ strategy, compat_mode: compatMode })}
+      >
+        {running ? 'Finding a plan…' : 'Find transfer plan'}
+      </Button>
+    </>
+  )
+
+  const transfers = latestRun?.transfers ?? []
+  const unmet = latestRun?.unmet ?? []
+  const selected = transfers.find((t) => t.id === selectedTransferId) ?? transfers[0] ?? null
+  const canReview = (t: TransferItem) =>
+    isAdmin || (role === 'BLOOD_BANK' && (actorInstitutionId == null || t.source_id === actorInstitutionId))
+  const waiting = transfers.filter((t) => t.status === 'RECOMMENDED')
+  const toReview = waiting.filter(canReview)
+  const next = selected && toReview.find((t) => t.id !== selected.id)
+
+  const openNext = (id: number) => {
+    onSelectTransferId(id)
+    // The pressed button goes with the old transfer. Focus the new one, not its approve button.
+    restoreFocus(() => gridRef.current?.querySelector('.bm-detail'))
   }
 
   return (
-    <section className="bg-white rounded-lg border-2 border-[#0B1F3A]/15 shadow-sm overflow-hidden">
-      {/* Header & Controls */}
-      <div className="bg-[#0B1F3A] text-white px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-md bg-white/10 flex items-center justify-center">
-            <Cpu className="h-5 w-5 text-white" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold tracking-tight">
-                Global Optimization Engine Result
-              </h2>
-              <Badge tone="red">SYNTHETIC</Badge>
-            </div>
-            <p className="text-xs text-slate-300">
-              Deterministic OR-Tools allocation · FEFO + travel-time + compatibility + reserve
-              floors
+    <Panel
+      title="Recommended transfer plan"
+      tags={<DemoBadge />}
+      note="Weighs stock, expiry, travel time, blood group compatibility and each facility’s reserve."
+      actions={controls}
+      ruled
+      flush
+      className="bm-plan"
+    >
+      {!latestRun ? (
+        <div className="bm-plan-empty">
+          {map}
+          {planState === 'loading' ? (
+            <p role="status" className="flex min-h-[200px] items-center justify-center gap-3 text-ink-2">
+              <span className="bm-spinner" aria-hidden="true" />
+              Loading the plan…
             </p>
-          </div>
+          ) : planState === 'failed' ? (
+            <EmptyState title="The plan could not be loaded" action={onRetryPlan && <Button onClick={onRetryPlan}>Try again</Button>}>
+              There may be a plan that is not shown here.
+            </EmptyState>
+          ) : isAdmin ? (
+            <EmptyState title="No transfer plan yet">
+              Run the planner to match open requests with stock across the network. Nothing moves until staff approve it.
+            </EmptyState>
+          ) : (
+            <EmptyState title="No current transfers for your facility">
+              Transfers appear here when a network plan {role === 'HOSPITAL' ? 'brings units to' : 'sends units from'} your
+              facility.
+            </EmptyState>
+          )}
         </div>
+      ) : (
+        <>
+          {hasTotals(latestRun) && (
+            <PlanSummary run={latestRun} history={history} onSelectRunId={onSelectRunId} />
+          )}
 
-        {role === 'NETWORK_ADMIN' && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              aria-label="Optimization Strategy"
-              value={strategy}
-              onChange={(e) => setStrategy(e.target.value as Strategy)}
-              className="rounded bg-[#142F54] border border-white/20 px-2.5 py-1.5 text-xs text-white"
-            >
-              <option value="BLOODMESH">BLOODMESH (Global)</option>
-              <option value="NEAREST_FIRST">NEAREST_FIRST (Baseline)</option>
-              <option value="FEFO_ONLY">FEFO_ONLY (Baseline)</option>
-              <option value="INDEPENDENT">INDEPENDENT (No Sharing)</option>
-            </select>
+          {transfers.length === 0 ? (
+            <div className="bm-plan-empty">
+              {map}
+              <EmptyState title="This plan moves nothing">
+                Demand may already be met locally, or reserves and expiry dates rule out every route.
+              </EmptyState>
+            </div>
+          ) : (
+            <div ref={gridRef} className="bm-plan-grid">
+              <div className="bm-plan-list">
+                <h3>
+                  {toReview.length > 0
+                    ? `${plural(toReview.length, 'transfer')} to review`
+                    : waiting.length > 0
+                      ? `${plural(waiting.length, 'transfer')} awaiting approval`
+                      : plural(transfers.length, 'transfer')}
+                </h3>
+                <ul>
+                  {transfers.map((t) => (
+                    <li key={t.id}>
+                      <button type="button" aria-pressed={t.id === selected?.id} onClick={() => onSelectTransferId(t.id)}>
+                        <span className="flex items-center justify-between gap-2">
+                          <BloodUnits group={t.blood_group} component={t.component} units={t.quantity} />
+                          {t.status === 'RECOMMENDED' ? (
+                            <span className="bm-num text-ink-3">{minutes(t.eta_minutes)}</span>
+                          ) : (
+                            <Badge tone={TRANSFER_TONE[t.status]}>{TRANSFER_LABEL[t.status]}</Badge>
+                          )}
+                        </span>
+                        <span className="bm-plan-route">
+                          {instName(t.source_id)} <ArrowRight size={13} aria-label="to" /> {instName(t.destination_id)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
 
-            <select
-              aria-label="Compatibility Mode"
-              value={compatMode}
-              onChange={(e) => setCompatMode(e.target.value as CompatMode)}
-              className="rounded bg-[#142F54] border border-white/20 px-2.5 py-1.5 text-xs text-white"
-            >
-              <option value="STRICT">STRICT (Exact Match)</option>
-              <option value="COMPATIBLE">COMPATIBLE (ABO/Rh)</option>
-            </select>
+              {map}
 
-            <select
-              aria-label="Time Budget"
-              value={timeBudget}
-              onChange={(e) => setTimeBudget(Number(e.target.value))}
-              className="rounded bg-[#142F54] border border-white/20 px-2.5 py-1.5 text-xs text-white"
-            >
-              <option value={2}>2s budget</option>
-              <option value={5}>5s budget</option>
-              <option value={10}>10s budget</option>
-            </select>
+              {selected && (
+                <TransferDetail
+                  key={selected.id}
+                  transfer={selected}
+                  instName={instName}
+                  coSuppliers={allTransfers
+                    .filter(
+                      (t) =>
+                        t.id !== selected.id &&
+                        t.run_id === selected.run_id &&
+                        t.request_ids.some((id) => selected.request_ids.includes(id)),
+                    )
+                    .map((t) => t.source_id)}
+                  // A blood bank's own list does not say which other sites supply the same request.
+                  showOthers={role !== 'BLOOD_BANK'}
+                  canReview={canReview(selected)}
+                  onApprove={onApproveTransfer}
+                  onReject={onRejectTransfer}
+                  onNext={next ? () => openNext(next.id) : undefined}
+                />
+              )}
+            </div>
+          )}
 
-            <button
-              type="button"
-              disabled={running}
-              onClick={() =>
-                onRunOptimization({ strategy, compat_mode: compatMode, time_budget_s: timeBudget })
-              }
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#D62839] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#b8202f] disabled:opacity-60 shadow-xs"
-            >
-              <Play className="h-3.5 w-3.5" />
-              <span>{running ? 'Solving...' : 'Run Optimization'}</span>
-            </button>
+          {unmet.length > 0 && (
+            <div className="bm-plan-unmet">
+              <h3>
+                <AlertTriangle size={16} aria-hidden="true" />
+                Still needed: ask donors or an outside supplier
+              </h3>
+              <ul>
+                {unmet.map((u, idx) => (
+                  <li key={`${u.request_id}-${idx}`}>
+                    {u.blood_group && u.component ? (
+                      <BloodUnits group={u.blood_group} component={u.component} units={u.unmet_units ?? u.quantity ?? 0} />
+                    ) : (
+                      <strong>{plural(u.unmet_units ?? u.quantity ?? 0, 'unit')}</strong>
+                    )}
+                    <span>
+                      Request #{u.request_id}
+                      {u.institution_id ? `, ${instName(u.institution_id)}` : ''}
+                      {u.reason && <span className="block text-ink-2">{unmetReason(u.reason)}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </Panel>
+  )
+}
+
+function PlanSummary({
+  run,
+  history,
+  onSelectRunId,
+}: {
+  run: OptimizationRunPayload
+  history: OptimizationHistoryItem[]
+  onSelectRunId: (runId: string) => void
+}) {
+  const { requested, fulfilled, unmet, by_urgency } = run.totals
+  // A run opened from outside the last ten is still the one on screen, so keep it in the list.
+  const known = history.some((h) => h.id === run.id)
+  const options = [
+    ...(known ? [] : [{ value: run.id, label: `${STRATEGY_SHORT[run.strategy]}, ${fulfilled} of ${requested} units` }]),
+    ...history.map((h) => ({
+      value: h.id,
+      label: `${STRATEGY_SHORT[h.strategy]}, ${h.totals.fulfilled} of ${h.totals.requested} units${h.compat_mode === 'STRICT' ? ', exact groups' : ''}, ${dateTime(h.created_at, true)}`,
+    })),
+  ]
+  return (
+    <div className="bm-plan-summary">
+      <div className="bm-plan-matched">
+        <p>
+          <strong>{fulfilled}</strong> of {requested} units matched
+          {unmet > 0 && <span className="text-critical">, {unmet} still needed</span>}
+        </p>
+        <Meter value={fulfilled} max={requested} label="Units matched" />
+      </div>
+
+      <dl className="bm-plan-urgency">
+        {URGENCIES.map((u) => {
+          const item = by_urgency?.[u]
+          if (!item) return null
+          const short = item.fulfilled < item.requested
+          return (
+            <div key={u}>
+              <dt>{URGENCY_LABEL[u]}</dt>
+              <dd className={short && u === 'CRITICAL' ? 'text-critical' : ''}>
+                {item.fulfilled} of {item.requested}
+              </dd>
+              <Meter
+                value={item.fulfilled}
+                max={item.requested}
+                label={`${URGENCY_LABEL[u]} units matched`}
+                tone={short ? (u === 'CRITICAL' ? 'critical' : 'warn') : undefined}
+              />
+            </div>
+          )
+        })}
+      </dl>
+
+      <div className="bm-plan-meta">
+        <span>
+          <Badge tone={run.solver_status === 'OPTIMAL' ? 'ok' : run.solver_status === 'FEASIBLE' ? 'warn' : 'critical'}>
+            <span className="bm-constant">{run.solver_status}</span>
+          </Badge>{' '}
+          <span className="bm-num text-ink-2">in {run.runtime_ms.toFixed(0)} ms</span>
+        </span>
+        <span className="text-ink-2">
+          {STRATEGY_SHORT[run.strategy]}, {COMPAT_LABEL[run.compat_mode].toLowerCase()}
+        </span>
+      </div>
+
+      <Select auto aria-label="Select Optimization Run" title="Previous plans" value={run.id} onValue={onSelectRunId} options={options} />
+    </div>
+  )
+}
+
+function TransferDetail({
+  transfer: t,
+  instName,
+  coSuppliers,
+  showOthers,
+  canReview,
+  onApprove,
+  onReject,
+  onNext,
+}: {
+  transfer: TransferItem
+  instName: (id: number) => string
+  /** Facilities that this plan also uses for the same request. */
+  coSuppliers: number[]
+  /** Whether `coSuppliers` is complete enough to say why other facilities were left out. */
+  showOthers: boolean
+  canReview: boolean
+  onApprove: (id: number, settlement: Settlement) => Promise<void>
+  onReject: (id: number) => Promise<void>
+  onNext?: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const articleRef = useRef<HTMLElement>(null)
+  const nextRef = useRef<HTMLButtonElement>(null)
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await action()
+    } finally {
+      setBusy(false)
+      restoreFocus(() => nextRef.current, () => articleRef.current)
+    }
+  }
+
+  const failed = t.checks.filter((c) => !c.passed)
+  const ruledOut = new Map<string, string[]>()
+  // The API also gives a reason against sites that do supply this request.
+  for (const alt of t.alternatives_rejected) {
+    const reason = coSuppliers.includes(alt.source_id) ? 'Also chosen by this plan for the same request' : rejectionLabel(alt.reason)
+    ruledOut.set(reason, [...(ruledOut.get(reason) ?? []), instName(alt.source_id)])
+  }
+  const reviewing = t.status === 'RECOMMENDED'
+
+  return (
+    <article ref={articleRef} tabIndex={-1} className="bm-detail" aria-label={`Transfer ${t.id}`}>
+      <div className="bm-detail-scroll">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <BloodUnits group={t.blood_group} component={t.component} units={t.quantity} />
+          <Badge tone={TRANSFER_TONE[t.status]}>{TRANSFER_LABEL[t.status]}</Badge>
+        </header>
+
+        <ol className="bm-route">
+          <li>{instName(t.source_id)}</li>
+          <li>{instName(t.destination_id)}</li>
+        </ol>
+
+        <dl className="bm-facts bm-detail-facts">
+          <div><dt>Travel time</dt><dd>{minutes(t.eta_minutes)}</dd></div>
+          <div><dt>Distance</dt><dd>{t.distance_km.toFixed(1)} km</dd></div>
+          <div>
+            <dt>Left before expiry</dt>
+            <dd className={t.expiry_margin_hours < 24 ? 'text-critical' : ''}>{remaining(t.expiry_margin_hours)}</dd>
           </div>
+          <div><dt>Transport</dt><dd>{inr(t.transport_cost_inr)}</dd></div>
+        </dl>
+
+        {/* The API asks for clinical approval on every transfer, so only `substitution` marks an inexact match. */}
+        {t.substitution ? (
+          <p className="bm-callout bm-callout-critical">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>Not an exact blood group match. A clinician must review it before use.</span>
+          </p>
+        ) : (
+          t.requires_clinical_approval && <p>Clinical staff verify every unit before use.</p>
+        )}
+
+        <p className="text-ink-2">{t.explanation}</p>
+
+        {t.checks.length > 0 && (
+          <details className="bm-disclosure" open={failed.length > 0}>
+            <summary>
+              {failed.length === 0
+                ? `${t.checks.length === 1 ? 'The safety check' : `All ${t.checks.length} safety checks`} passed`
+                : `${failed.length} of ${plural(t.checks.length, 'safety check')} failed`}
+            </summary>
+            <ul>
+              {[...t.checks].sort((a, b) => Number(a.passed) - Number(b.passed)).map((c) => (
+                <li key={c.name} className={c.passed ? '' : 'text-critical'}>
+                  {c.passed ? <Check size={15} aria-label="Passed" className="text-ok" /> : <X size={15} aria-label="Failed" />}
+                  <span>
+                    {checkLabel(c.name, c.passed)}
+                    <code className="bm-code block text-ink-3">{c.name}</code>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        {showOthers && ruledOut.size > 0 && (
+          <details className="bm-disclosure">
+            <summary>{plural(t.alternatives_rejected.length, 'other facility', 'other facilities')} considered</summary>
+            <dl>
+              {[...ruledOut].map(([reason, names]) => (
+                <div key={reason}>
+                  <dt>{reason} ({names.length})</dt>
+                  <dd>{names.join(', ')}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
         )}
       </div>
 
-      {/* Body */}
-      {!latestRun ? (
-        <div className="p-8 text-center text-sm text-slate-500">
-          No optimization run recorded yet.{' '}
-          {role === 'NETWORK_ADMIN'
-            ? 'Click "Run Optimization" above to compute a global transfer plan.'
-            : 'Switch to NETWORK_ADMIN to run global optimization.'}
-        </div>
-      ) : (
-        <div className="p-6 space-y-5">
-          {/* Summary Metrics Row */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <div className="rounded-md bg-[#F3F5F8] p-3 border border-slate-200">
-              <div className="text-[11px] font-medium text-slate-500 uppercase">Solver Status</div>
-              <div className="mt-1 flex items-center gap-2">
-                <Badge tone={statusTone(latestRun.solver_status)}>{latestRun.solver_status}</Badge>
-                <span className="text-xs text-slate-600">{latestRun.runtime_ms.toFixed(1)} ms</span>
-              </div>
-            </div>
-
-            <div className="rounded-md bg-[#F3F5F8] p-3 border border-slate-200">
-              <div className="text-[11px] font-medium text-slate-500 uppercase">Strategy / Mode</div>
-              <div className="mt-1 text-sm font-semibold text-[#0B1F3A]">
-                {latestRun.strategy} · {latestRun.compat_mode}
-              </div>
-            </div>
-
-            <div className="rounded-md bg-[#F3F5F8] p-3 border border-slate-200">
-              <div className="text-[11px] font-medium text-slate-500 uppercase">
-                Fulfilled / Requested
-              </div>
-              <div className="mt-1 text-sm font-bold text-[#0B1F3A]">
-                {latestRun.totals.fulfilled} / {latestRun.totals.requested} units
-              </div>
-            </div>
-
-            <div className="rounded-md bg-[#F3F5F8] p-3 border border-slate-200">
-              <div className="text-[11px] font-medium text-slate-500 uppercase">Unmet Demand</div>
-              <div
-                className={`mt-1 text-sm font-bold ${
-                  latestRun.totals.unmet > 0 ? 'text-[#D62839]' : 'text-emerald-700'
-                }`}
-              >
-                {latestRun.totals.unmet} units
-              </div>
-            </div>
-
-            <div className="rounded-md bg-[#F3F5F8] p-3 border border-slate-200">
-              <div className="text-[11px] font-medium text-slate-500 uppercase">Run History</div>
-              <select
-                aria-label="Select Optimization Run"
-                value={latestRun.id}
-                onChange={(e) => onSelectRunId(e.target.value)}
-                className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-[#0B1F3A]"
-              >
-                {history.length > 0 ? (
-                  history.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.strategy} ({h.totals.fulfilled}/{h.totals.requested}u)
-                    </option>
-                  ))
-                ) : (
-                  <option value={latestRun.id}>{latestRun.id.slice(0, 8)}</option>
-                )}
-              </select>
-            </div>
-          </div>
-
-          {/* Urgency Breakdown */}
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <span className="font-semibold text-slate-600">By Urgency:</span>
-            {(['CRITICAL', 'URGENT', 'ROUTINE'] as const).map((u) => {
-              const item = latestRun.totals.by_urgency?.[u]
-              if (!item) return null
-              return (
-                <div
-                  key={u}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1"
-                >
-                  <Badge tone={u === 'CRITICAL' ? 'red' : u === 'URGENT' ? 'amber' : 'slate'}>
-                    {u}
-                  </Badge>
-                  <span className="font-semibold text-[#0B1F3A]">
-                    {item.fulfilled}/{item.requested}u
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Proposed Transfers List */}
-          {latestRun.transfers.length === 0 ? (
-            <div className="rounded-md border border-slate-200 bg-[#F3F5F8] p-5 text-sm text-slate-600">
-              No inter-facility transfers proposed in this run (demand may already be met locally or
-              constrained by reserves/expiry).
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Proposed Transfer Plan ({latestRun.transfers.length} transfer
-                {latestRun.transfers.length === 1 ? '' : 's'})
-              </h3>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-                {latestRun.transfers.map((t: TransferItem) => {
-                  const isSelected = t.id === selectedTransferId
-                  const showAlts = expandedAltId === t.id
-                  return (
-                    <div
-                      key={t.id}
-                      onClick={() => onSelectTransferId(isSelected ? null : t.id)}
-                      className={`rounded-lg border p-4 transition-all cursor-pointer ${
-                        isSelected
-                          ? 'border-[#D62839] bg-[#D62839]/[0.02] shadow-sm'
-                          : 'border-slate-200 bg-white hover:border-[#0B1F3A]/40'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-[#0B1F3A]">
-                          <span>{instName(t.source_id)}</span>
-                          <ArrowRight className="h-4 w-4 text-slate-400 shrink-0" />
-                          <span>{instName(t.destination_id)}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Badge tone="navy">
-                            {t.quantity}u · {t.blood_group} {t.component}
-                          </Badge>
-                          <Badge tone={statusTone(t.status)}>{t.status}</Badge>
-                        </div>
-                      </div>
-
-                      {/* Key Metrics */}
-                      <div className="mt-3 grid grid-cols-4 gap-2 text-xs">
-                        <div className="rounded bg-[#F3F5F8] px-2.5 py-1.5">
-                          <div className="text-[10px] text-slate-500">ETA</div>
-                          <div className="font-semibold text-[#0B1F3A] flex items-center gap-1">
-                            <Clock className="h-3 w-3 text-slate-400" />
-                            {t.eta_minutes} min
-                          </div>
-                        </div>
-                        <div className="rounded bg-[#F3F5F8] px-2.5 py-1.5">
-                          <div className="text-[10px] text-slate-500">Distance</div>
-                          <div className="font-semibold text-[#0B1F3A]">{t.distance_km} km</div>
-                        </div>
-                        <div className="rounded bg-[#F3F5F8] px-2.5 py-1.5">
-                          <div className="text-[10px] text-slate-500">Expiry Margin</div>
-                          <div
-                            className={`font-semibold ${
-                              t.expiry_margin_hours < 24 ? 'text-[#D62839]' : 'text-[#0B1F3A]'
-                            }`}
-                          >
-                            {t.expiry_margin_hours.toFixed(1)} h
-                          </div>
-                        </div>
-                        <div className="rounded bg-[#F3F5F8] px-2.5 py-1.5">
-                          <div className="text-[10px] text-slate-500">Est. Cost</div>
-                          <div className="font-semibold text-[#0B1F3A]">
-                            ₹{t.transport_cost_inr.toFixed(0)}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Explanation */}
-                      <div className="mt-3 rounded-md bg-[#F3F5F8] border border-slate-200/80 px-3 py-2 text-xs text-slate-700 flex items-start gap-2">
-                        <Info className="h-3.5 w-3.5 text-[#0B1F3A] shrink-0 mt-0.5" />
-                        <span>{t.explanation}</span>
-                      </div>
-
-                      {/* Clinical Substitution Warning */}
-                      {t.requires_clinical_approval && (
-                        <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-[#D62839]">
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            Compatible non-identical substitution — requires clinical sign-off
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Checks */}
-                      {t.checks && t.checks.length > 0 && (
-                        <div className="mt-2.5 flex flex-wrap gap-1.5">
-                          {t.checks.map((chk) => (
-                            <span
-                              key={chk.name}
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                                chk.passed
-                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                  : 'bg-[#D62839]/10 text-[#D62839] border border-[#D62839]/30'
-                              }`}
-                            >
-                              {chk.passed ? (
-                                <CheckCircle2 className="h-2.5 w-2.5" />
-                              ) : (
-                                <XCircle className="h-2.5 w-2.5" />
-                              )}
-                              {chk.name}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Footer Actions */}
-                      <div
-                        className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setExpandedAltId(showAlts ? null : t.id)}
-                          className="text-[11px] font-medium text-slate-500 hover:text-[#0B1F3A]"
-                        >
-                          {showAlts
-                            ? 'Hide alternatives'
-                            : `Alternatives (${t.alternatives_rejected?.length ?? 0})`}
-                        </button>
-
-                        {t.status === 'RECOMMENDED' &&
-                          (role === 'NETWORK_ADMIN' || role === 'BLOOD_BANK') && (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={busyId === t.id}
-                                onClick={() =>
-                                  handleAction(() => onApproveTransfer(t.id, 'FEE'), t.id)
-                                }
-                                className="rounded bg-[#0B1F3A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#142F54] disabled:opacity-50"
-                              >
-                                Approve (Fee)
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyId === t.id}
-                                onClick={() =>
-                                  handleAction(() => onApproveTransfer(t.id, 'CREDIT'), t.id)
-                                }
-                                className="rounded border border-[#0B1F3A] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0B1F3A] hover:bg-slate-50 disabled:opacity-50"
-                              >
-                                Approve (Credit)
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyId === t.id}
-                                onClick={() => handleAction(() => onRejectTransfer(t.id), t.id)}
-                                className="rounded border border-[#D62839]/40 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#D62839] hover:bg-[#D62839]/5 disabled:opacity-50"
-                              >
-                                Reject
-                              </button>
-                            </div>
-                          )}
-                      </div>
-
-                      {showAlts && t.alternatives_rejected && t.alternatives_rejected.length > 0 && (
-                        <div className="mt-2 rounded bg-slate-50 p-2.5 text-[11px] text-slate-600 space-y-1 border border-slate-200">
-                          {t.alternatives_rejected.slice(0, 5).map((alt) => (
-                            <div key={alt.source_id} className="flex justify-between gap-2">
-                              <span className="font-medium text-[#0B1F3A]">
-                                {instName(alt.source_id)}
-                              </span>
-                              <span className="text-right">{alt.reason}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Unmet Demand / Donation Recommendations */}
-          {latestRun.unmet && latestRun.unmet.length > 0 && (
-            <div className="rounded-lg border border-[#D62839]/30 bg-[#D62839]/[0.03] p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#D62839] uppercase tracking-wide">
-                <AlertTriangle className="h-4 w-4" />
-                <span>Unmet Demand — Targeted Donation / External Sourcing Needed</span>
-              </div>
-              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {latestRun.unmet.map((u, idx) => (
-                  <div
-                    key={`${u.request_id}-${idx}`}
-                    className="rounded bg-white border border-slate-200 px-3 py-2 text-xs"
-                  >
-                    <div className="font-semibold text-[#0B1F3A]">
-                      Request #{u.request_id}{' '}
-                      {u.institution_id ? `· ${instName(u.institution_id)}` : ''}
-                    </div>
-                    <div className="text-slate-600 mt-0.5">
-                      {u.blood_group ?? ''} {u.component ?? ''} ·{' '}
-                      <strong className="text-[#D62839]">
-                        {u.unmet_units ?? u.quantity ?? 0}u unmet
-                      </strong>
-                    </div>
-                    {u.reason && <div className="text-[11px] text-slate-500 mt-0.5">{u.reason}</div>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+      {reviewing && canReview && (
+        <footer className="bm-detail-actions">
+          <Button variant="primary" disabled={busy} onClick={() => run(() => onApprove(t.id, 'FEE'))}>
+            Approve (Fee)
+          </Button>
+          <Button disabled={busy} onClick={() => run(() => onApprove(t.id, 'CREDIT'))}>
+            Approve (Credit)
+          </Button>
+          <Button variant="danger" disabled={busy} onClick={() => run(() => onReject(t.id))}>
+            Reject
+          </Button>
+          <p className="text-ink-3">
+            Fee charges {inr(t.processing_fee_inr)} for handling. Credit records the units as owed back.
+          </p>
+        </footer>
       )}
-    </section>
+      {!reviewing && canReview && onNext && (
+        <footer className="bm-detail-actions">
+          <Button ref={nextRef} variant="primary" onClick={onNext}>Next to review</Button>
+        </footer>
+      )}
+    </article>
   )
 }

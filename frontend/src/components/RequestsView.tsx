@@ -1,5 +1,18 @@
 import { useState } from 'react'
-import { AlertCircle, Send } from 'lucide-react'
+import { Plus } from 'lucide-react'
+import {
+  BLOOD_GROUPS,
+  COMPONENTS,
+  COMPONENT_LABEL,
+  URGENCIES,
+  URGENCY_LABEL,
+  URGENCY_TONE,
+  codeLabel,
+  facilityType,
+  type Tone,
+  phenotypes,
+} from '../lib/labels'
+import { dateTime, parseUtc, remaining } from '../lib/format'
 import type {
   BloodGroup,
   BloodRequest,
@@ -8,11 +21,44 @@ import type {
   Role,
   Urgency,
 } from '../types/api'
-import { Badge, urgencyTone } from './ui/Badge'
+import { Badge, DemoBadge } from './ui/Badge'
+import { BloodUnits } from './ui/BloodGroupTag'
+import { Button } from './ui/Button'
+import { Field, Segments, Select } from './ui/Field'
+import { Meter } from './ui/Meter'
+import { EmptyState, Panel } from './ui/Panel'
+import { TableWrap } from './ui/TableWrap'
 
-const BLOOD_GROUPS: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
-const COMPONENTS: ComponentType[] = ['RBC', 'PLATELETS', 'PLASMA', 'CRYO']
-const URGENCIES: Urgency[] = ['CRITICAL', 'URGENT', 'ROUTINE']
+/**
+ * `quantity_outstanding` already leaves out units on approved and dispatched transfers, so a
+ * request can have nothing outstanding before a single unit has been received.
+ */
+type Stage = 'OPEN' | 'AWAITING' | 'FILLED'
+type Filter = 'ALL' | Stage
+
+const stageOf = (r: BloodRequest): Stage => {
+  if (r.quantity_outstanding > 0) return 'OPEN'
+  return r.quantity_fulfilled < r.quantity_requested ? 'AWAITING' : 'FILLED'
+}
+
+const STAGE_LABEL: Record<Stage, string> = { OPEN: 'Open', AWAITING: 'Awaiting delivery', FILLED: 'Filled' }
+
+const EMPTY_FILTER: Record<Stage, { title: string; text: string }> = {
+  OPEN: { title: 'No open requests', text: 'Every request is filled or covered by approved transfers.' },
+  AWAITING: { title: 'No requests awaiting delivery', text: 'Requests appear here when approved transfers cover everything still needed.' },
+  FILLED: { title: 'No filled requests yet', text: 'A request moves here once all its units have been received.' },
+}
+
+const STATUS: Record<string, { label: string; tone: Tone }> = {
+  OPEN: { label: 'Open', tone: 'neutral' },
+  PARTIAL: { label: 'Part filled', tone: 'neutral' },
+  FULFILLED: { label: 'Filled', tone: 'ok' },
+}
+
+const statusOf = (r: BloodRequest) =>
+  stageOf(r) === 'AWAITING'
+    ? { label: STAGE_LABEL.AWAITING, tone: 'info' as const }
+    : (STATUS[r.status] ?? { label: codeLabel(r.status), tone: 'neutral' as const })
 
 interface RequestsViewProps {
   role: Role
@@ -28,6 +74,8 @@ interface RequestsViewProps {
     required_by: string
     is_sos: boolean
   }) => Promise<void>
+  /** Open the form at once, for example from “New request” on the overview. */
+  startWithForm?: boolean
 }
 
 export function RequestsView({
@@ -36,6 +84,7 @@ export function RequestsView({
   institutions,
   requests,
   onCreateRequest,
+  startWithForm = false,
 }: RequestsViewProps) {
   const defaultHospitalId =
     role === 'HOSPITAL'
@@ -50,9 +99,19 @@ export function RequestsView({
   const [hoursAhead, setHoursAhead] = useState<number>(6)
   const [isSos, setIsSos] = useState<boolean>(false)
   const [submitting, setSubmitting] = useState(false)
+  const [formOpen, setFormOpen] = useState(startWithForm)
+  const [filter, setFilter] = useState<Filter>('ALL')
 
   const canCreate = role === 'NETWORK_ADMIN' || role === 'HOSPITAL'
-  const instName = (id: number) => institutions.find((i) => i.id === id)?.name ?? `#${id}`
+  const showForm = canCreate && formOpen
+  const instName = (id: number) => institutions.find((i) => i.id === id)?.name ?? `Facility #${id}`
+
+  // The API returns requests by deadline. Keep that order, with the open ones first.
+  const inStage = (stage: Stage) => requests.filter((r) => stageOf(r) === stage)
+  const open = inStage('OPEN')
+  const ordered = [...open, ...requests.filter((r) => stageOf(r) !== 'OPEN')]
+  const visible = filter === 'ALL' ? ordered : inStage(filter)
+  const awaiting = inStage('AWAITING').length
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -74,212 +133,224 @@ export function RequestsView({
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      {/* Create Request Form */}
-      <div className="bg-white rounded-lg border border-slate-200 p-5 h-fit">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-sm font-bold text-[#0B1F3A]">New Blood Request</h2>
-            <p className="text-xs text-slate-500">Submit demand or trigger SOS optimization</p>
-          </div>
-          <Badge tone="red">SYNTHETIC</Badge>
-        </div>
+    <Panel
+      title="Requests by deadline"
+      tags={<DemoBadge />}
+      note={canCreate ? 'Open requests come first.' : 'Open requests come first. Hospitals and network admins can create requests.'}
+      flush
+      actions={
+        <>
+          {requests.length > 0 && (
+            <Segments
+              label="Show requests"
+              value={filter}
+              onValue={setFilter}
+              options={[
+                { value: 'ALL' as Filter, label: 'All', count: requests.length },
+                { value: 'OPEN', label: STAGE_LABEL.OPEN, count: open.length },
+                ...(awaiting > 0 || filter === 'AWAITING'
+                  ? [{ value: 'AWAITING' as Filter, label: STAGE_LABEL.AWAITING, count: awaiting }]
+                  : []),
+                { value: 'FILLED', label: STAGE_LABEL.FILLED, count: inStage('FILLED').length },
+              ]}
+            />
+          )}
+          {canCreate && (
+            <Button
+              variant={formOpen ? 'secondary' : 'primary'}
+              icon={formOpen ? undefined : <Plus size={16} aria-hidden="true" />}
+              aria-expanded={formOpen}
+              onClick={() => setFormOpen(!formOpen)}
+            >
+              {formOpen ? 'Close form' : 'New request'}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {showForm && (
+        <form
+          onSubmit={handleSubmit}
+          aria-labelledby="request-form-title"
+          className="grid grid-cols-[minmax(0,1fr)] gap-4 border-y border-rule bg-canvas px-[18px] py-4 max-sm:px-4"
+        >
+          <h3 id="request-form-title">New request</h3>
 
-        {!canCreate ? (
-          <p className="text-xs text-slate-500 py-4">
-            Switch role to <strong>HOSPITAL</strong> or <strong>NETWORK_ADMIN</strong> to create
-            new blood requests.
-          </p>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+          <div className="grid grid-cols-2 items-end gap-4 lg:grid-cols-5">
             {role === 'NETWORK_ADMIN' && (
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Requesting Hospital
-                </label>
-                <select
+              <Field label="Facility" htmlFor="request-hospital" className="col-span-2 lg:col-span-1">
+                <Select
+                  id="request-hospital"
                   value={instId}
-                  onChange={(e) => setInstId(Number(e.target.value))}
-                  className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs"
-                >
-                  {institutions.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name} ({i.type})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Component</label>
-                <select
-                  value={component}
-                  onChange={(e) => setComponent(e.target.value as ComponentType)}
-                  className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs"
-                >
-                  {COMPONENTS.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Blood Group</label>
-                <select
-                  value={bloodGroup}
-                  onChange={(e) => setBloodGroup(e.target.value as BloodGroup)}
-                  className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs"
-                >
-                  {BLOOD_GROUPS.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Units Needed</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={quantity}
-                  onChange={(e) => setQuantity(Number(e.target.value))}
-                  className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs"
+                  onValue={(v) => setInstId(Number(v))}
+                  options={institutions.map((i) => ({ value: i.id, label: `${i.name} (${facilityType(i.type).toLowerCase()})` }))}
                 />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Urgency Tier</label>
-                <select
-                  value={urgency}
-                  onChange={(e) => setUrgency(e.target.value as Urgency)}
-                  className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs"
-                >
-                  {URGENCIES.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Needed Within (hours)
-              </label>
+              </Field>
+            )}
+            <Field label="Component" htmlFor="request-component">
+              <Select
+                id="request-component"
+                value={component}
+                onValue={(v) => setComponent(v as ComponentType)}
+                options={COMPONENTS.map((c) => ({ value: c, label: COMPONENT_LABEL[c] }))}
+              />
+            </Field>
+            <Field label="Blood group" htmlFor="request-blood-group">
+              <Select
+                id="request-blood-group"
+                value={bloodGroup}
+                onValue={(v) => setBloodGroup(v as BloodGroup)}
+                options={BLOOD_GROUPS.map((g) => ({ value: g, label: g }))}
+              />
+            </Field>
+            <Field label="Units needed" htmlFor="request-quantity">
               <input
+                id="request-quantity"
+                type="number"
+                min={1}
+                max={50}
+                value={quantity}
+                onChange={(e) => setQuantity(Number(e.target.value))}
+                className="bm-input"
+              />
+            </Field>
+            <Field label="Needed within (hours)" htmlFor="request-deadline">
+              <input
+                id="request-deadline"
                 type="number"
                 min={1}
                 max={168}
                 value={hoursAhead}
                 onChange={(e) => setHoursAhead(Number(e.target.value))}
-                className="w-full rounded border border-slate-300 px-2.5 py-2 text-xs"
+                className="bm-input"
               />
-            </div>
+            </Field>
+          </div>
 
-            <label className="flex items-start gap-2 rounded-md border border-[#D62839]/30 bg-[#D62839]/[0.03] p-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isSos}
-                onChange={(e) => setIsSos(e.target.checked)}
-                className="mt-0.5"
-              />
-              <div>
-                <div className="font-semibold text-[#D62839] flex items-center gap-1">
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  Trigger Immediate SOS Optimization
-                </div>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  Automatically runs global BLOODMESH optimization on submission.
-                </p>
+          <div className="flex flex-wrap items-start gap-x-10 gap-y-4">
+            <div className="bm-field">
+              <span>Urgency</span>
+              <div id="request-urgency">
+                <Segments
+                  label="Urgency"
+                  value={urgency}
+                  onValue={setUrgency}
+                  options={URGENCIES.map((u) => ({ value: u, label: URGENCY_LABEL[u] }))}
+                />
               </div>
-            </label>
+            </div>
+            <div className="min-w-0">
+              <label className="bm-check">
+                <input
+                  type="checkbox"
+                  checked={isSos}
+                  onChange={(e) => setIsSos(e.target.checked)}
+                  aria-describedby="request-sos-hint"
+                />
+                <span>Mark as SOS and plan transfers now</span>
+              </label>
+              <p id="request-sos-hint" className="max-w-[60ch] text-[13px] text-ink-2">
+                Runs a new transfer plan as soon as the request is saved, replacing any transfers still waiting for approval.
+              </p>
+            </div>
+          </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1F3A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#142F54] disabled:opacity-50"
-            >
-              <Send className="h-3.5 w-3.5" />
-              <span>{submitting ? 'Submitting...' : 'Submit Request'}</span>
-            </button>
-          </form>
-        )}
-      </div>
+          <div>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting ? 'Creating request…' : 'Create request'}
+            </Button>
+          </div>
+        </form>
+      )}
 
-      {/* Requests Table */}
-      <div className="lg:col-span-2 bg-white rounded-lg border border-slate-200 overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-[#0B1F3A]">
-            Active &amp; Historical Requests ({requests.length})
-          </h2>
-          <Badge tone="outline">Ordered by deadline</Badge>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#F3F5F8] text-slate-600 uppercase text-[11px] border-b border-slate-200">
+      {requests.length === 0 ? (
+        <EmptyState title="No requests yet">
+          {canCreate
+            ? 'Choose “New request” to tell the network what a facility needs.'
+            : 'Nothing has been requested for this facility. To see hospital requests, change who you are viewing as.'}
+        </EmptyState>
+      ) : visible.length === 0 && filter !== 'ALL' ? (
+        <EmptyState
+          title={EMPTY_FILTER[filter].title}
+          action={<Button onClick={() => setFilter('ALL')}>Show all requests</Button>}
+        >
+          {EMPTY_FILTER[filter].text}
+        </EmptyState>
+      ) : (
+        <TableWrap label="Blood requests">
+          <table className="bm-table bm-table-stack">
+            <thead>
               <tr>
-                <th className="px-3 py-2.5 font-semibold">ID</th>
-                <th className="px-3 py-2.5 font-semibold">Hospital</th>
-                <th className="px-3 py-2.5 font-semibold">Request</th>
-                <th className="px-3 py-2.5 font-semibold">Urgency</th>
-                <th className="px-3 py-2.5 font-semibold">Progress</th>
-                <th className="px-3 py-2.5 font-semibold">Status</th>
+                <th>Request</th>
+                <th>Facility</th>
+                <th>Blood</th>
+                <th>Urgency</th>
+                <th>Needed by</th>
+                <th>Progress</th>
+                <th>Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {requests.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    No requests found for this role scope.
-                  </td>
-                </tr>
-              ) : (
-                requests.map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-50/80">
-                    <td className="px-3 py-2.5 font-mono text-slate-600">#{r.id}</td>
-                    <td className="px-3 py-2.5 font-medium text-[#0B1F3A]">
-                      {instName(r.institution_id)}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <Badge tone="navy">
-                        {r.quantity_requested}u · {r.blood_group} {r.component}
-                      </Badge>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <Badge tone={urgencyTone(r.urgency)}>{r.urgency}</Badge>
-                      {r.is_sos && (
-                        <span className="ml-1 text-[10px] font-bold text-[#D62839]">SOS</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="font-medium text-[#0B1F3A]">
-                        {r.quantity_fulfilled}/{r.quantity_requested}u fulfilled
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {r.quantity_outstanding}u outstanding
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <Badge tone={r.quantity_outstanding === 0 ? 'emerald' : 'amber'}>
-                        {r.status}
-                      </Badge>
-                    </td>
-                  </tr>
-                ))
-              )}
+            <tbody>
+              {visible.map((r) => (
+                <RequestRow key={r.id} request={r} facility={instName(r.institution_id)} />
+              ))}
             </tbody>
           </table>
+        </TableWrap>
+      )}
+    </Panel>
+  )
+}
+
+function RequestRow({ request: r, facility }: { request: BloodRequest; facility: string }) {
+  const stage = stageOf(r)
+  const status = statusOf(r)
+  const hoursLeft = (parseUtc(r.required_by).getTime() - Date.now()) / 3_600_000
+  const onTransfers = r.quantity_requested - r.quantity_fulfilled - r.quantity_outstanding
+
+  return (
+    <tr>
+      <td data-label="Request" className="bm-num text-ink-2">#{r.id}</td>
+      <td data-label="Facility" className="font-semibold">{facility}</td>
+      <td data-label="Blood">
+        <div>
+          <BloodUnits group={r.blood_group} component={r.component} units={r.quantity_requested} />
+          {r.required_phenotype_tags.length > 0 && (
+            <span className="block text-[13px] text-ink-2">Must be {phenotypes(r.required_phenotype_tags)}</span>
+          )}
         </div>
-      </div>
-    </div>
+      </td>
+      <td data-label="Urgency">
+        <span className="inline-flex items-center gap-1.5">
+          <Badge tone={URGENCY_TONE[r.urgency]}>{URGENCY_LABEL[r.urgency]}</Badge>
+          {r.is_sos && <Badge tone="ink">SOS</Badge>}
+        </span>
+      </td>
+      <td data-label="Needed by">
+        <div className="bm-num whitespace-nowrap">
+          {dateTime(r.required_by)}
+          {stage !== 'FILLED' && (
+            <span className={`block text-[13px] ${hoursLeft > 0 ? 'text-ink-2' : 'font-semibold text-critical'}`}>
+              {hoursLeft > 0 ? `${remaining(hoursLeft)} left` : 'Deadline passed'}
+            </span>
+          )}
+        </div>
+      </td>
+      <td data-label="Progress">
+        <div className="bm-num grid min-w-[150px] gap-1">
+          <span>{r.quantity_fulfilled} of {r.quantity_requested} filled</span>
+          <Meter
+            value={r.quantity_fulfilled}
+            max={r.quantity_requested}
+            label={`Request ${r.id}, units filled`}
+            tone={stage === 'FILLED' ? 'ok' : undefined}
+          />
+          {onTransfers > 0 && <span className="text-[13px] text-ink-2">{onTransfers} on approved transfers</span>}
+        </div>
+      </td>
+      <td data-label="Status">
+        <Badge tone={status.tone}>{status.label}</Badge>
+      </td>
+    </tr>
   )
 }

@@ -1,17 +1,7 @@
-import type { ReactNode } from 'react'
-import {
-  Activity,
-  BarChart3,
-  CheckSquare,
-  Droplets,
-  FileText,
-  FlaskConical,
-  MapPin,
-  RefreshCw,
-  ShieldAlert,
-} from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Menu, RefreshCw, X } from 'lucide-react'
+import { useHeldFocus } from '../lib/useHeldFocus'
 import type { ActorContext, HealthResponse, InstitutionSummary, Role } from '../types/api'
-import { Badge } from './ui/Badge'
 
 export type NavTab =
   | 'overview'
@@ -21,185 +11,217 @@ export type NavTab =
   | 'risks'
   | 'benchmark'
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Activity }> = [
-  { id: 'overview', label: 'Network & Optimizer', icon: MapPin },
-  { id: 'inventory', label: 'Inventory & Expiry', icon: Droplets },
-  { id: 'requests', label: 'Requests & SOS', icon: FileText },
-  { id: 'transfers', label: 'Approval Queue', icon: CheckSquare },
-  { id: 'risks', label: 'Forecast & Risks', icon: ShieldAlert },
-  { id: 'benchmark', label: 'Scenarios & Benchmark', icon: BarChart3 },
+const NAV_GROUPS: Array<{ label: string; items: Array<{ id: NavTab; label: string }> }> = [
+  {
+    label: 'Workspace',
+    items: [
+      { id: 'overview', label: 'Overview' },
+      { id: 'inventory', label: 'Stock & expiry' },
+      { id: 'requests', label: 'Blood requests' },
+      { id: 'transfers', label: 'Transfer queue' },
+    ],
+  },
+  {
+    label: 'Planning',
+    items: [
+      { id: 'risks', label: 'Forecast & risks' },
+      { id: 'benchmark', label: 'Benchmarks' },
+    ],
+  },
 ]
 
 interface LayoutProps {
   activeTab: NavTab
   onSelectTab: (tab: NavTab) => void
+  /** Work waiting on a page, shown beside its name. */
+  counts?: Partial<Record<NavTab, { value: number; label: string }>>
   actor: ActorContext
   onChangeActor: (next: ActorContext) => void
   institutions: InstitutionSummary[]
-  health: HealthResponse | null
+  /** Undefined until the first answer, null when the API could not be reached. */
+  health: HealthResponse | null | undefined
+  /** Where the travel times on screen come from. */
+  travelTimes: string
   onResetDemo: () => void
   resetting: boolean
   children: ReactNode
 }
 
+function Wordmark() {
+  return (
+    <span className="bm-wordmark">
+      {/* Two facilities joined through a drop: supply moving across the mesh. */}
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 2.2c3.7 4.3 6.4 7.7 6.4 11.4a6.4 6.4 0 0 1-12.8 0C5.6 9.9 8.3 6.5 12 2.2Z" fill="#fff" />
+        <path d="M2 20.5 9.2 14m5.6 0L22 20.5M9.2 14h5.6" stroke="#fff" strokeWidth="1.6" />
+        <path d="M9.2 14h5.6" stroke="#0b1f3a" strokeWidth="1.6" />
+        <circle cx="9.2" cy="14" r="1.7" fill="#0b1f3a" />
+        <circle cx="14.8" cy="14" r="1.7" fill="#0b1f3a" />
+      </svg>
+      BloodMesh
+    </span>
+  )
+}
+
 export function Layout({
   activeTab,
   onSelectTab,
+  counts = {},
   actor,
   onChangeActor,
   institutions,
   health,
+  travelTimes,
   onResetDemo,
   resetting,
   children,
 }: LayoutProps) {
-  const handleRoleChange = (role: Role) => {
-    if (role === 'NETWORK_ADMIN') {
-      onChangeActor({ role, institutionId: 0 })
-      return
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const resetButtonRef = useHeldFocus(resetting)
+  const connected = health?.status === 'ok'
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const menuButton = menuButtonRef.current
+    const previousOverflow = document.body.style.overflow
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false)
     }
-    const matching = institutions.find((i) =>
-      role === 'BLOOD_BANK' ? i.type === 'BLOOD_BANK' : i.type === 'HOSPITAL',
-    )
-    onChangeActor({
-      role,
-      institutionId: matching ? matching.id : role === 'BLOOD_BANK' ? 1 : 2,
-    })
+    // The drawer only exists on narrow screens; widening the window must release the page.
+    const wide = window.matchMedia('(min-width: 1280px)')
+    const closeWhenWide = () => wide.matches && setMenuOpen(false)
+    document.body.style.overflow = 'hidden'
+    document.addEventListener('keydown', closeOnEscape)
+    wide.addEventListener('change', closeWhenWide)
+    closeButtonRef.current?.focus()
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', closeOnEscape)
+      wide.removeEventListener('change', closeWhenWide)
+      menuButton?.focus()
+    }
+  }, [menuOpen])
+
+  const banks = institutions.filter((i) => i.type === 'BLOOD_BANK')
+  const hospitals = institutions.filter((i) => i.type === 'HOSPITAL')
+  const isAdmin = actor.role === 'NETWORK_ADMIN'
+  const viewer = `${actor.role}:${actor.institutionId}`
+  const listed = isAdmin || institutions.some((i) => i.id === actor.institutionId)
+
+  const changeViewer = (value: string) => {
+    const [role, id] = value.split(':')
+    onChangeActor({ role: role as Role, institutionId: Number(id) })
   }
 
-  const scopedInstitutions = institutions.filter((i) =>
-    actor.role === 'BLOOD_BANK'
-      ? i.type === 'BLOOD_BANK'
-      : actor.role === 'HOSPITAL'
-        ? i.type === 'HOSPITAL'
-        : true,
-  )
+  const selectTab = (tab: NavTab) => {
+    onSelectTab(tab)
+    setMenuOpen(false)
+    window.scrollTo({ top: 0 })
+  }
 
   return (
-    <div className="min-h-screen flex bg-[#F3F5F8] text-[#0B1F3A]">
-      {/* Sidebar */}
-      <aside className="w-64 shrink-0 bg-[#0B1F3A] text-white flex flex-col border-r border-[#142F54] sticky top-0 h-screen overflow-y-auto">
-        <div className="px-5 py-5 border-b border-white/10">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-md bg-[#D62839] flex items-center justify-center font-bold text-white text-sm shadow-sm">
-              BM
-            </div>
-            <div>
-              <h1 className="text-base font-bold tracking-tight leading-none">BloodMesh</h1>
-              <p className="text-[11px] text-slate-300 mt-1">Algorithmic Redistribution</p>
-            </div>
-          </div>
-        </div>
+    <div className="bm-shell">
+      <a className="bm-skip" href="#main" inert={menuOpen} onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>
+        Skip to content
+      </a>
 
-        <nav className="flex-1 px-3 py-4 space-y-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon
-            const active = activeTab === item.id
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors ${
-                  active
-                    ? 'bg-white/12 text-white border-l-2 border-[#D62839]'
-                    : 'text-slate-300 hover:bg-white/6 hover:text-white'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            )
-          })}
-        </nav>
+      <header className="bm-masthead">
+        <Wordmark />
 
-        <div className="p-4 border-t border-white/10 space-y-3 text-xs">
-          <div className="rounded-md bg-white/6 p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-300 font-medium">Demo Role</span>
-              <Badge tone="red">SYNTHETIC</Badge>
-            </div>
-            <select
-              aria-label="Demo Role"
-              value={actor.role}
-              onChange={(e) => handleRoleChange(e.target.value as Role)}
-              className="w-full rounded bg-[#142F54] border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-white/40"
-            >
-              <option value="NETWORK_ADMIN">NETWORK_ADMIN (Full)</option>
-              <option value="BLOOD_BANK">BLOOD_BANK (Source)</option>
-              <option value="HOSPITAL">HOSPITAL (Receiver)</option>
-            </select>
+        {menuOpen && (
+          <button type="button" className="bm-scrim" aria-label="Close menu" tabIndex={-1} onClick={() => setMenuOpen(false)} />
+        )}
 
-            {actor.role !== 'NETWORK_ADMIN' && (
-              <div>
-                <label className="block text-[11px] text-slate-300 mb-1">Institution</label>
-                <select
-                  aria-label="Institution"
-                  value={actor.institutionId}
-                  onChange={(e) =>
-                    onChangeActor({
-                      role: actor.role,
-                      institutionId: Number(e.target.value),
-                    })
-                  }
-                  className="w-full rounded bg-[#142F54] border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                >
-                  {scopedInstitutions.length > 0 ? (
-                    scopedInstitutions.map((inst) => (
-                      <option key={inst.id} value={inst.id}>
-                        #{inst.id} {inst.name}
-                      </option>
-                    ))
-                  ) : (
-                    <option value={actor.institutionId}>Institution #{actor.institutionId}</option>
-                  )}
-                </select>
-              </div>
-            )}
-          </div>
-
-          {actor.role === 'NETWORK_ADMIN' && (
-            <button
-              type="button"
-              onClick={onResetDemo}
-              disabled={resetting}
-              className="w-full flex items-center justify-center gap-2 rounded-md border border-white/20 bg-white/5 px-3 py-2 text-xs font-medium text-white hover:bg-white/10 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${resetting ? 'animate-spin' : ''}`} />
-              <span>{resetting ? 'Resetting Seed 42...' : 'Reset Synthetic Demo'}</span>
+        <div className={`bm-drawer ${menuOpen ? 'is-open' : ''}`} id="site-menu">
+          <div className="bm-drawer-head">
+            <strong>Menu</strong>
+            <button ref={closeButtonRef} type="button" className="bm-btn bm-btn-quiet !text-white hover:!bg-white/10" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
+              <X size={20} aria-hidden="true" />
             </button>
-          )}
+          </div>
+
+          <nav className="bm-nav" aria-label="Pages">
+            {NAV_GROUPS.map((group, idx) => (
+              <div className="bm-nav-group" key={group.label}>
+                {idx > 0 && <span className="bm-nav-gap" aria-hidden="true" />}
+                <span className="bm-nav-group-label">{group.label}</span>
+                {group.items.map((item) => {
+                  const active = activeTab === item.id
+                  const count = counts[item.id]
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => selectTab(item.id)}
+                      className={`bm-nav-item ${active ? 'is-active' : ''}`}
+                      aria-current={active ? 'page' : undefined}
+                    >
+                      <span>{item.label}</span>
+                      {count != null && count.value > 0 && (
+                        <span className="bm-nav-count" title={`${count.value} ${count.label}`}>
+                          {count.value}
+                          <span className="sr-only"> {count.label}</span>
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
+          </nav>
+
+          <div className="bm-viewer">
+            <label className="bm-viewer-label" htmlFor="demo-viewer">Viewing as</label>
+            <select id="demo-viewer" value={viewer} onChange={(e) => changeViewer(e.target.value)} className="bm-select">
+              <option value="NETWORK_ADMIN:0">Network admin</option>
+              {!listed && <option value={viewer}>Facility #{actor.institutionId}</option>}
+              <optgroup label="Blood bank teams">
+                {banks.map((i) => <option key={i.id} value={`BLOOD_BANK:${i.id}`}>{i.name}</option>)}
+              </optgroup>
+              <optgroup label="Hospital teams">
+                {hospitals.map((i) => <option key={i.id} value={`HOSPITAL:${i.id}`}>{i.name}</option>)}
+              </optgroup>
+            </select>
+          </div>
         </div>
-      </aside>
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Synthetic Banner & Status Bar */}
-        <header className="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <FlaskConical className="h-4 w-4 text-[#D62839] shrink-0" />
-            <p className="text-xs font-medium text-slate-700">
-              <span className="font-bold text-[#D62839]">SYNTHETIC DEMO DATA</span> — Deterministic
-              algorithmic decision support (not generative AI). Human approval required before any
-              transfer executes.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            <Badge tone="outline">
-              Routing:{' '}
-              {health?.routing_source === 'google_routes'
-                ? 'Google Routes (Live)'
-                : 'Demo Estimate (Offline)'}
-            </Badge>
-            <Badge tone="navy">
-              {actor.role}
-              {actor.role !== 'NETWORK_ADMIN' ? ` #${actor.institutionId}` : ''}
-            </Badge>
-          </div>
-        </header>
+        <button
+          ref={menuButtonRef}
+          type="button"
+          className="bm-menu-button"
+          inert={menuOpen}
+          aria-label="Open menu"
+          aria-expanded={menuOpen}
+          aria-controls="site-menu"
+          onClick={() => setMenuOpen(true)}
+        >
+          <Menu size={22} aria-hidden="true" />
+        </button>
+      </header>
 
-        <main className="flex-1 p-6 overflow-y-auto">{children}</main>
+      <div className="bm-status-strip" role="note" inert={menuOpen}>
+        <span className="bm-connection">
+          <span className={`bm-dot ${connected ? '' : 'is-waiting'}`} aria-hidden="true" />
+          {connected ? 'Connected' : health === undefined ? 'Connecting…' : 'Not connected'}
+        </span>
+        <span>{travelTimes}</span>
+        <span>
+          <strong>Synthetic demo data.</strong> Staff approve every transfer. Clinical decisions stay with care teams.
+        </span>
+        {isAdmin && (
+          <button ref={resetButtonRef} type="button" onClick={onResetDemo} disabled={resetting} className="bm-link bm-reset">
+            <RefreshCw size={13} aria-hidden="true" className={resetting ? 'bm-spin' : ''} />
+            {resetting ? 'Resetting demo…' : 'Reset demo data'}
+          </button>
+        )}
       </div>
+
+      <main className="bm-main" id="main" ref={mainRef} tabIndex={-1} inert={menuOpen}>
+        {children}
+      </main>
     </div>
   )
 }
