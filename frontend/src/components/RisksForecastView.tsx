@@ -1,194 +1,206 @@
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import type { DashboardData, InstitutionSummary, RisksResponse } from '../types/api'
-import { Badge } from './ui/Badge'
+import { useState } from 'react'
+import { plural, remaining } from '../lib/format'
+import type { ExpiringRiskItem, InstitutionSummary, ProjectedShortageItem, RisksResponse } from '../types/api'
+import { Badge, DemoBadge } from './ui/Badge'
+import { BloodUnits } from './ui/BloodGroupTag'
+import { Button } from './ui/Button'
+import { Segments } from './ui/Field'
+import { EmptyState, Panel } from './ui/Panel'
+import { TableWrap } from './ui/TableWrap'
+
+const HORIZONS = [24, 48, 72, 120]
+const FIRST_ROWS = 15
+const MORE_ROWS = 50
 
 interface RisksForecastViewProps {
-  dashboard: DashboardData | null
   risks: RisksResponse | null
   institutions: InstitutionSummary[]
   horizonHours: number
   onChangeHorizon: (hours: number) => void
 }
 
-export function RisksForecastView({
-  dashboard,
-  risks,
-  institutions,
-  horizonHours,
-  onChangeHorizon,
-}: RisksForecastViewProps) {
-  const instName = (id: number) => institutions.find((i) => i.id === id)?.name ?? `#${id}`
-
-  // Group stock by blood_group for stacked bar chart
-  const stockByGroupMap = new Map<
-    string,
-    { blood_group: string; RBC: number; PLATELETS: number; PLASMA: number; CRYO: number }
-  >()
-  for (const item of dashboard?.units_by_group ?? []) {
-    const entry = stockByGroupMap.get(item.blood_group) ?? {
-      blood_group: item.blood_group,
-      RBC: 0,
-      PLATELETS: 0,
-      PLASMA: 0,
-      CRYO: 0,
-    }
-    entry[item.component] = (entry[item.component] ?? 0) + item.units
-    stockByGroupMap.set(item.blood_group, entry)
-  }
-  const stockChartData = Array.from(stockByGroupMap.values())
-
-  const shortageChartData = (risks?.projected_shortages ?? []).slice(0, 10).map((s) => ({
-    label: `${instName(s.institution_id).split(' ')[0]} (${s.blood_group} ${s.component})`,
-    gap_units: s.projected_gap_units,
-  }))
+export function RisksForecastView({ risks, institutions, horizonHours, onChangeHorizon }: RisksForecastViewProps) {
+  const facility = (id: number) => institutions.find((i) => i.id === id)?.name ?? `Facility #${id}`
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white rounded-lg border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold text-[#0B1F3A]">
-              Demand Forecast, Shortage Risks &amp; Expiry Exposure
-            </h2>
-            <Badge tone="red">SYNTHETIC</Badge>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Projected gaps from weighted moving average demand vs. available stock
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 sm:gap-7 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <Shortages
+        rows={risks?.projected_shortages ?? null}
+        facility={facility}
+        horizonHours={horizonHours}
+        onChangeHorizon={onChangeHorizon}
+      />
+      <Expiring rows={risks?.expiring ?? null} facility={facility} />
+    </div>
+  )
+}
+
+function Shortages({
+  rows,
+  facility,
+  horizonHours,
+  onChangeHorizon,
+}: {
+  rows: ProjectedShortageItem[] | null
+  facility: (id: number) => string
+  horizonHours: number
+  onChangeHorizon: (hours: number) => void
+}) {
+  const [limit, setLimit] = useState(FIRST_ROWS)
+  // The rows carry the horizon they were worked out for, which lags the choice while new ones load.
+  const hours = rows?.[0]?.horizon_hours ?? horizonHours
+  const units = (rows ?? []).reduce((sum, s) => sum + s.projected_gap_units, 0)
+
+  return (
+    <Panel
+      title="Projected shortages"
+      tags={<DemoBadge />}
+      note="Forecast demand at each facility, less the cleared stock it holds now. Largest first."
+      flush
+      actions={
+        <>
+          <span className="text-[13px] font-semibold text-ink-2" aria-hidden="true">Look ahead</span>
+          <Segments
+            label="Look ahead"
+            options={HORIZONS.map((h) => ({ value: h, label: `${h} h` }))}
+            value={horizonHours}
+            onValue={onChangeHorizon}
+          />
+        </>
+      }
+    >
+      {!rows ? (
+        <Loading>Loading shortages…</Loading>
+      ) : rows.length === 0 ? (
+        <EmptyState title={`No shortages projected in the next ${hours} hours`}>
+          Current stock covers the forecast demand.
+          {hours < HORIZONS[HORIZONS.length - 1] && ' Choose a longer time to look further ahead.'}
+        </EmptyState>
+      ) : (
+        <>
+          <p className="px-[18px] pb-3 max-sm:px-4" aria-live="polite">
+            <strong>{plural(rows.length, 'projected shortage')}</strong> in the next {hours} hours,{' '}
+            {plural(units, 'unit')} in total.
           </p>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs">
-          <span className="font-medium text-slate-600">Forecast Horizon:</span>
-          {[24, 48, 72, 120].map((h) => (
-            <button
-              key={h}
-              type="button"
-              onClick={() => onChangeHorizon(h)}
-              className={`rounded px-2.5 py-1 font-semibold border ${
-                horizonHours === h
-                  ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              {h}h
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Inventory by Blood Group */}
-        <div className="bg-white rounded-lg border border-slate-200 p-5">
-          <h3 className="text-sm font-bold text-[#0B1F3A] mb-4">
-            Available Stock by Blood Group &amp; Component (Synthetic)
-          </h3>
-          <div className="h-[280px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stockChartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis dataKey="blood_group" tick={{ fontSize: 11, fill: '#0B1F3A' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#0B1F3A' }} />
-                <Tooltip />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="RBC" stackId="a" fill="#0B1F3A" />
-                <Bar dataKey="PLATELETS" stackId="a" fill="#D62839" />
-                <Bar dataKey="PLASMA" stackId="a" fill="#475569" />
-                <Bar dataKey="CRYO" stackId="a" fill="#94A3B8" />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Projected Shortages */}
-        <div className="bg-white rounded-lg border border-slate-200 p-5">
-          <h3 className="text-sm font-bold text-[#0B1F3A] mb-4">
-            Projected Shortage Gaps ({horizonHours}h Horizon)
-          </h3>
-          {shortageChartData.length === 0 ? (
-            <div className="h-[280px] flex items-center justify-center text-xs text-slate-500">
-              No projected shortage gaps within {horizonHours} hours.
-            </div>
-          ) : (
-            <div className="h-[280px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={shortageChartData} layout="vertical" margin={{ left: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis type="number" tick={{ fontSize: 11, fill: '#0B1F3A' }} />
-                  <YAxis
-                    type="category"
-                    dataKey="label"
-                    width={140}
-                    tick={{ fontSize: 10, fill: '#0B1F3A' }}
-                  />
-                  <Tooltip />
-                  <Bar dataKey="gap_units" name="Shortage Gap (units)" fill="#D62839" radius={3} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Expiring Batches Table */}
-      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-[#0B1F3A]">
-            Batches Expiring Within 7 Days ({risks?.expiring.length ?? 0})
-          </h3>
-          <Badge tone="amber">FEFO Priority Candidates</Badge>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#F3F5F8] text-slate-600 uppercase text-[11px]">
-              <tr>
-                <th className="px-4 py-2.5">Batch</th>
-                <th className="px-4 py-2.5">Facility</th>
-                <th className="px-4 py-2.5">Type</th>
-                <th className="px-4 py-2.5">Units</th>
-                <th className="px-4 py-2.5">Hours Remaining</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {(risks?.expiring ?? []).length === 0 ? (
+          <TableWrap label="Projected shortages">
+            <table className="bm-table bm-table-stack">
+              <thead>
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
-                    No batches expiring within 168 hours.
-                  </td>
+                  <th>Facility</th>
+                  <th>Blood</th>
+                  <th className="is-num">Units short</th>
                 </tr>
-              ) : (
-                (risks?.expiring ?? []).map((e) => (
-                  <tr key={e.batch_id}>
-                    <td className="px-4 py-2.5 font-mono text-slate-600">#{e.batch_id}</td>
-                    <td className="px-4 py-2.5 font-medium text-[#0B1F3A]">
-                      {instName(e.institution_id)}
+              </thead>
+              <tbody>
+                {rows.slice(0, limit).map((s) => (
+                  <tr key={`${s.institution_id}-${s.component}-${s.blood_group}`}>
+                    <td data-label="Facility" className="font-semibold">{facility(s.institution_id)}</td>
+                    <td data-label="Blood">
+                      <BloodUnits group={s.blood_group} component={s.component} />
                     </td>
-                    <td className="px-4 py-2.5">
-                      <Badge tone="navy">
-                        {e.blood_group} {e.component}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-2.5 font-bold">{e.units}</td>
-                    <td className="px-4 py-2.5">
-                      <Badge tone={e.hours_to_expiry <= 24 ? 'red' : 'amber'}>
-                        {e.hours_to_expiry.toFixed(1)}h
-                      </Badge>
-                    </td>
+                    <td data-label="Units short" className="is-num font-bold">{s.projected_gap_units.toLocaleString()}</td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+          <MoreRows shown={limit} total={rows.length} onMore={() => setLimit(limit + MORE_ROWS)} />
+        </>
+      )}
+    </Panel>
+  )
+}
+
+function Expiring({ rows, facility }: { rows: ExpiringRiskItem[] | null; facility: (id: number) => string }) {
+  const [limit, setLimit] = useState(FIRST_ROWS)
+  const soonest = [...(rows ?? [])].sort((a, b) => a.hours_to_expiry - b.hours_to_expiry)
+  const units = soonest.reduce((sum, e) => sum + e.units, 0)
+
+  return (
+    <Panel
+      title="Expiring stock"
+      tags={<DemoBadge />}
+      note="Use or move the soonest first. Includes batches that screening has not cleared."
+      flush
+    >
+      {!rows ? (
+        <Loading>Loading expiring stock…</Loading>
+      ) : rows.length === 0 ? (
+        <EmptyState title="Nothing expires in the next 7 days">
+          Batches appear here once they have 7 days or less left.
+        </EmptyState>
+      ) : (
+        <>
+          <p className="px-[18px] pb-3 max-sm:px-4">
+            <strong>{plural(rows.length, 'batch', 'batches')}</strong> {rows.length === 1 ? 'expires' : 'expire'} in the next
+            7 days, {plural(units, 'unit')} in total. {urgentSummary(soonest)}
+          </p>
+          <TableWrap label="Expiring stock">
+            <table className="bm-table bm-table-stack">
+              <thead>
+                <tr>
+                  <th>Facility</th>
+                  <th>Blood</th>
+                  <th className="is-num">Units</th>
+                  <th className="is-num">Expires in</th>
+                  <th className="is-num">Batch</th>
+                </tr>
+              </thead>
+              <tbody>
+                {soonest.slice(0, limit).map((e) => (
+                  <tr key={e.batch_id}>
+                    <td data-label="Facility" className="font-semibold">{facility(e.institution_id)}</td>
+                    <td data-label="Blood">
+                      <BloodUnits group={e.blood_group} component={e.component} />
+                    </td>
+                    <td data-label="Units" className="is-num font-bold">{e.units.toLocaleString()}</td>
+                    <td data-label="Expires in" className="is-num">
+                      <Badge tone={e.hours_to_expiry < 24 ? 'critical' : e.hours_to_expiry < 72 ? 'warn' : 'neutral'}>
+                        {remaining(e.hours_to_expiry)}
+                      </Badge>
+                    </td>
+                    <td data-label="Batch" className="is-num text-ink-2">#{e.batch_id}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+          <MoreRows shown={limit} total={rows.length} onMore={() => setLimit(limit + MORE_ROWS)} />
+        </>
+      )}
+    </Panel>
+  )
+}
+
+/** How many batches fall under the 24 and 72 hour marks that colour the table. */
+function urgentSummary(rows: ExpiringRiskItem[]) {
+  const day = rows.filter((e) => e.hours_to_expiry < 24).length
+  const threeDays = rows.filter((e) => e.hours_to_expiry >= 24 && e.hours_to_expiry < 72).length
+  const have = (n: number) => (n === 1 ? 'has' : 'have')
+  if (day && threeDays) return `${day} ${have(day)} under 24 hours left, and ${threeDays} more ${have(threeDays)} under 72 hours.`
+  if (day) return `${day} ${have(day)} under 24 hours left.`
+  if (threeDays) return `${threeDays} ${have(threeDays)} under 72 hours left.`
+  return ''
+}
+
+function MoreRows({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
+  if (total <= FIRST_ROWS) return null
+  const left = total - shown
+  return (
+    <div className="bm-table-foot">
+      <span role="status">
+        Showing {Math.min(shown, total)} of {total}
+      </span>
+      {left > 0 && <Button onClick={onMore}>Show {Math.min(MORE_ROWS, left)} more</Button>}
+    </div>
+  )
+}
+
+function Loading({ children }: { children: string }) {
+  return (
+    <div role="status" className="flex min-h-[200px] items-center justify-center gap-3 text-ink-2">
+      <span className="bm-spinner" aria-hidden="true" />
+      {children}
     </div>
   )
 }

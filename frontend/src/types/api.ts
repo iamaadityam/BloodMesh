@@ -5,7 +5,7 @@ export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-'
 export type Urgency = 'ROUTINE' | 'URGENT' | 'CRITICAL'
 export type ScreeningStatus = 'CLEARED' | 'TESTING' | 'QUARANTINED' | 'REACTIVE'
 export type CompatMode = 'STRICT' | 'COMPATIBLE'
-export type Strategy = 'BLOODMESH' | 'NEAREST_FIRST' | 'FEFO_ONLY' | 'INDEPENDENT'
+export type Strategy = 'BLOODMESH' | 'MIN_COST_FLOW' | 'NEAREST_FIRST' | 'FEFO_ONLY' | 'INDEPENDENT'
 export type TransferStatus =
   | 'RECOMMENDED'
   | 'APPROVED'
@@ -84,6 +84,7 @@ export interface InventoryBatch {
   expires_at: string
   hours_to_expiry: number
   at_risk: boolean
+  external_ref?: string | null
 }
 
 export interface BloodRequest {
@@ -194,6 +195,163 @@ export interface OptimizationRunPayload {
   totals: OptimizationTotals
   transfers: TransferItem[]
   unmet: UnmetItem[]
+  diagnostics?: FlowDiagnostics | Record<string, never>
+  allocation_breakdown?: AllocationBreakdownRow[]
+  donor_alerts?: DonorAlert[]
+  shadow_mode?: boolean
+}
+
+export interface FlowDiagnostics {
+  solver: string
+  nodes: number
+  arcs: number
+  units_routed: number
+  units_short: number
+}
+
+export interface AllocationLine {
+  source_id: number
+  source_name: string
+  blood_group: BloodGroup
+  units: number
+  eta_minutes: number
+  distance_km: number
+  expires_at: string
+  batch_ids: number[]
+  reason: string
+}
+
+export interface AllocationBreakdownRow {
+  request_id: number
+  institution_id: number
+  institution_name: string
+  component: ComponentType
+  blood_group: BloodGroup
+  urgency: Urgency
+  units_requested: number
+  units_allocated: number
+  exact_match: boolean
+  avg_eta_minutes: number
+  compatible_pct: number
+  lines: AllocationLine[]
+}
+
+export interface DonorAlert {
+  id: number
+  request_id: number | null
+  institution_id: number
+  component: ComponentType
+  blood_group: BloodGroup
+  eligible_donor_groups: BloodGroup[]
+  units_needed: number
+  urgency: Urgency
+  reason: string
+  status: 'OPEN' | 'RESOLVED' | 'CANCELLED' | 'COVERED'
+  run_id: string | null
+  created_at: string
+  collection_sites: Array<{ institution_id: number; name: string; eta_minutes: number | null }>
+}
+
+export interface NetworkSettings {
+  shadow_mode: boolean
+  traffic_multiplier: number
+  blocked_routes: Array<[number, number]>
+  storage_backend: string
+}
+
+export interface ForecastPoint {
+  day: string
+  actual?: number
+  wma: number | null
+}
+
+export interface ForecastResponse {
+  method: string
+  institution_id: number | null
+  component: ComponentType
+  blood_group: BloodGroup
+  scope: 'institution' | 'network'
+  history: ForecastPoint[]
+  forecast: ForecastPoint[]
+  daily_forecast_units: number
+  horizon_demand_units: number
+  stock_units: number
+  days_of_cover: number | null
+  shortage_risk: 'LOW' | 'MEDIUM' | 'HIGH'
+  projected_shortfall_units: number
+  potential_wastage_units: number
+  evaluation: {
+    held_out_days: number
+    wma_mae: number
+    wma_wape: number
+    naive_mae: number
+    naive_wape: number
+    note: string
+  }
+}
+
+export type TwinScenario =
+  | 'NORMAL'
+  | 'EMERGENCY_SURGE'
+  | 'DEMAND_SPIKE'
+  | 'TRAFFIC_DISRUPTION'
+  | 'MASS_EXPIRY'
+
+export type TwinKpi =
+  | 'wastage_pct'
+  | 'urgent_fulfilment_pct'
+  | 'avg_delivery_min'
+  | 'transport_cost_inr'
+  | 'inventory_utilisation_pct'
+  | 'fulfilment_pct'
+  | 'unmet_units'
+  | 'late_units'
+  | 'wasted_units'
+  | 'demand_units'
+  | 'distance_km'
+  | 'shipments'
+  | 'runtime_ms'
+  | 'replans'
+  | 'collected_units'
+  | 'in_transit_at_end'
+
+export interface TwinTimelinePoint {
+  hour: number
+  wasted_units: number
+  unmet_units: number
+  served_on_time: number
+  in_transit_units: number
+}
+
+export interface TwinResponse {
+  id: string
+  label: string
+  scenario: TwinScenario
+  scenario_description: string
+  seeds: number
+  horizon_hours: number
+  replan_hours: number
+  compat_mode: CompatMode
+  supply_ratio: number
+  baseline: Strategy
+  strategies: Record<string, Record<TwinKpi, MetricStats>>
+  vs_baseline: Record<
+    string,
+    Record<
+      string,
+      { delta: number | null; pct: number | null; verdict: 'better' | 'worse' | 'equal' | 'not_applicable' }
+    >
+  >
+  timeline: Record<string, TwinTimelinePoint[]>
+  wall_time_ms: number
+  notes: string[]
+}
+
+export interface InventoryFeedResult {
+  institution_id: number
+  created: number
+  updated: number
+  rejected: Array<{ row: number; external_ref: string | null; error: string }>
 }
 
 export interface OptimizationHistoryItem {
@@ -275,7 +433,7 @@ export interface BenchmarkStrategyResult {
 }
 
 export interface BenchmarkScenarioResult {
-  scenario: string
+  scenario: BenchmarkScenario
   strategies: BenchmarkStrategyResult[]
   improvement_vs_nearest_first: Record<
     string,
