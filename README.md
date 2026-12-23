@@ -1,220 +1,175 @@
 # BloodMesh
 
-**Intelligent blood supply chain optimization.**
+**Network-wide blood logistics decision support.**
 
-BloodMesh connects hospitals and blood banks into one network and proposes how to move blood components between them, so a shortage at one facility can be met by surplus or soon-to-expire stock at another.
+BloodMesh connects hospitals and blood banks into one network and recommends how to move blood components between them, so a shortage at one facility can be met by surplus or soon-to-expire stock at another. When the network cannot cover demand, it raises targeted donor alerts. Authorised staff approve every transfer.
 
-It is deterministic, algorithmic optimization. It is **not** a chatbot, it uses **no generative AI or LLM APIs**, and it is not a plain inventory dashboard.
+The intelligence is deterministic algorithms: min-cost max-flow, CP-SAT, weighted moving averages and discrete-event simulation. BloodMesh uses **no generative AI or LLM APIs**.
 
-> **Status:** MVP under active development. Demo data is synthetic. See [Project status](#project-status) for what is built.
+> **Prototype.** All data is synthetic. This is a logistics decision-support prototype, not a clinical system. Cross-matching, compatibility confirmation and every clinical decision stay with qualified staff.
 
 ---
 
-## The problem
+## The five-stage workflow
 
-In a single city, some hospitals run short of blood components while other facilities discard units that expire unused. Facilities mostly manage inventory in isolation, so nobody sees the whole picture and transfers are arranged by phone call to the nearest bank, which is rarely the best choice for the network as a whole.
-
-## What BloodMesh does
-
-1. **Tracks inventory** by facility, component, blood group, expiry and release status.
-2. **Forecasts** demand and shortage or wastage risk with weighted moving averages.
-3. **Optimizes globally** with min-cost flow, solving all requests of a component together instead of one request at a time.
-4. **Proposes** transfers with units, ETA, expiry and a plain-language explanation.
-5. **Recommends targeted donations** when redistribution cannot cover demand.
-6. **Requires approval.** Authorized staff approve or reject every plan. Nothing executes automatically.
-7. **Stress-tests** the network in a discrete-event digital twin (emergency surge, demand spike, traffic disruption, mass expiry).
-
-## Who it is for
-
-Hospital and blood bank **operations and supply managers**, not clinicians. The interface uses plain operational language, for example: *"Send 6 platelet units from Bank A to Hospital X, arrives in 38 min, expires in 4 days."*
-
-## Scope and safety boundaries
-
-- **Logistics decision support only.** Clinical decisions remain with hospital staff.
-- **No patient data.** BloodMesh never ingests patient-level information (no names, diagnoses, CBC values or other lab results). A clinician decides what a patient needs and requests it as a component and blood group, such as "6 units of platelets, A+". Do not add patient-identifying fields.
-- **Not a clinical system.** Cross-matching and final acceptance stay with the receiving hospital's blood bank. Every transfer is shown as "proposed, subject to clinical verification".
-- **No testing or screening.** Screening is modeled only as a released / not-released status supplied by the source facility. BloodMesh does not perform or interpret tests.
-
-## Blood components
-
-Components are optimized as separate commodities because they never substitute for each other.
-
-| Component | Notes |
-|---|---|
-| Whole blood | ABO/Rh red-cell rules |
-| Packed red cells | ABO/Rh red-cell rules; prefer exact group match to preserve universal-donor stock |
-| Platelets | Very short shelf life, strict transit limit, ABO-identical preferred |
-| Fresh frozen plasma | Reversed ABO compatibility logic |
-| Cryoprecipitate | Configurable rule, default ABO-identical preferred |
-
-> **Verify before real use.** Compatibility tables, shelf lives, storage classes and transit limits are seeded defaults held in configuration. They must be reviewed by a transfusion medicine professional and checked against local blood bank SOPs before any real-world use.
-
-Unit status lifecycle: `quarantined → released → reserved → in_transit → delivered`, or `expired` / `discarded`. Only `released` units can be allocated.
+| # | Stage | What runs | Where in the UI |
+|---|---|---|---|
+| 1 | Inventory data | Stock by facility, component, ABO/Rh group, expiry and screening status | Stock & expiry |
+| 2 | Forecasting | Weighted moving average of daily usage, days of cover, shortage and wastage risk, held-out accuracy vs. a naive baseline | Forecast & risks |
+| 3 | Optimization engine | Min-cost max-flow over a layered graph with hard ABO/Rh rules, reserve floors, FEFO and traffic-aware ETAs | Overview → Recommended transfer plan |
+| 4 | Redistribution / donations | Transfer recommendations with per-source reasons; donor alerts for whatever remains unmet | Overview → Why this split? / Targeted donor alerts |
+| 5 | Staff approval | Source facility approves (fee or credit), then dispatch and receipt checklists | Transfer queue |
 
 ## How the optimizer works
 
-For each component type, BloodMesh solves one min-cost flow over a layered graph:
+For each run BloodMesh builds one flow network (NetworkX) and solves it with OR-Tools `SimpleMinCostFlow` (NetworkX `min_cost_flow` is the fallback):
 
 ```
-source → supply batches → demand nodes (hospital, blood group) → sink
-                              plus an "unmet demand" slack arc per demand node
+SOURCE → stock pool (inst, component, group)   capacity = stock − reserve floor
+       → batch                                capacity = available units
+       → request                              only if compatible, released, survives transit
+       → SINK                                 capacity = units requested
+SOURCE → shortfall → request                  penalty by urgency (CRITICAL ≫ URGENT ≫ ROUTINE)
 ```
 
-- An arc exists only if the batch is **compatible**, **released**, and **transport-feasible** (survives the transit time and does not expire before arrival).
-- Capacity is batch units minus the facility's **emergency reserve floor** for that product.
-- Integer cost combines traffic-aware travel time, a FEFO bonus (expiry urgency as fraction of shelf life remaining), a mismatch penalty for non-identical groups, and an urgency-tier weight on unmet demand.
-- Unmet demand feeds **targeted donation recommendations** (component, group, units, facility).
-- The optimizer is a pure, deterministic library with no I/O, so it is easy to test and simulate.
+- **Hard rules are structural.** An arc exists only if ABO/Rh compatibility, release status, transit time and expiry all allow it, so the solver cannot break them.
+- **Reserve floors** cap what each facility can give away.
+- **Arc cost** = route ETA + transport fee + FEFO term (sooner expiry is cheaper to move) + substitution penalty (exact group preferred, which also preserves O-negative).
+- **Unmet demand** flows through the shortfall arcs and becomes a targeted donor alert with eligible donor groups and the nearest collection sites.
+- Every plan is re-checked by an independent audit before it is stored.
 
-A component-aware **nearest-bank greedy baseline** is implemented for fair comparison. Details: [`docs/optimization-model.md`](docs/optimization-model.md).
+Other selectable strategies:
 
-## Measuring impact
+- `BLOODMESH`: lexicographic CP-SAT (critical first, then wastage, then distance).
+- `NEAREST_FIRST`: the nearest-bank baseline.
+- `FEFO_ONLY`: a soonest-expiry greedy.
+- `INDEPENDENT`: no sharing between facilities.
 
-Improvements are **hypotheses validated by simulation**, not claimed results. The evaluation compares the optimizer against the nearest-bank baseline on identical seeded inputs across multiple seeds, and reports mean and spread for:
+## Digital twin and KPIs
 
-- Blood wastage (per component and overall)
-- Demand fulfilment
-- Average delivery time
-- Transport cost
-- Inventory utilization
+`POST /api/simulation/twin` runs a seeded, hour-by-hour discrete-event simulation of the current network. It models:
 
-Results, including cases where the optimizer does not win, are written to `docs/evaluation.md` plus JSON/CSV by `make evaluate`. No numbers are quoted in this README until they come from that report.
+- Poisson demand at the forecast rate
+- daily donor collections
+- replanning every 6 hours and immediately on any urgent shortfall
+- transit by route ETA
+- expiry
+
+Each strategy is scored against the nearest-bank baseline on identical events in five scenarios: Normal, Emergency surge, Demand spike, Traffic disruption and Mass expiry.
+
+| KPI | Definition |
+|---|---|
+| Blood wastage | Share of stocked units expiring unused |
+| Demand fulfilment | Share of urgent units met on time |
+| Average delivery time | Mean transit minutes per shipment |
+| Transport cost | Route distance × rate + fixed dispatch cost |
+| Inventory utilisation | Near-expiry units used before they expire |
+
+Results are reported as they come out, including where BloodMesh loses. In our runs it usually reduces wastage but has longer average delivery times and higher transport cost than nearest-bank. They are **simulation results on synthetic data, not evidence of real-world performance**. This README quotes no figures; run the twin to produce them.
+
+## Pilot-readiness features
+
+- **Shadow mode** (`PUT /api/network/settings {"shadow_mode": true}`): plans are computed and logged, but approvals are refused (HTTP 409). This lets the engine run alongside manual coordination for comparison.
+- **Inventory feed connector** (`POST /api/connectors/inventory-feed`): a facility pushes a CSV or JSON stock snapshot keyed by its own `external_ref`. Re-sending a ref updates the record rather than duplicating it, and invalid rows are reported individually.
+- **Traffic control**: a network-wide traffic multiplier and blocked routes feed every new plan.
+- **Role-scoped access and audit**: every call carries `X-Role` and `X-Institution-Id`, and approvals, dispatches, feeds and simulations are written to the audit log. *Demo role switching is not real authentication.*
 
 ## Tech stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | React, Vite, TypeScript, Tailwind CSS, Recharts, Leaflet or Google Maps JS |
-| Backend | Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy, Alembic |
-| Database | PostgreSQL (Supabase-compatible); SQLite for local tests |
-| Optimization | OR-Tools (min-cost flow), NetworkX |
-| Forecasting | Weighted moving averages (NumPy) |
-| Routing | Google Maps Routes API `computeRouteMatrix`, with haversine fallback |
-| Simulation | SimPy or a custom event queue |
-| Tooling | pytest, ruff, mypy, vitest, eslint |
-
-## Repository layout
-
-```
-bloodmesh/
-  backend/app/{api,core,models,schemas,services,optimization,
-               forecasting,routing,simulation,evaluation}/
-  backend/tests/
-  frontend/src/
-  data/        # synthetic data generators and fixtures
-  docs/        # architecture, optimization model, evaluation, demo walkthrough
-  AGENTS.md  README.md  .env.example  Makefile
-```
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, Recharts, Leaflet |
+| Backend | Python 3.12, FastAPI, Pydantic v2 |
+| Database | **Firebase Firestore** through the Admin SDK, with optimistic-concurrency transactions. An in-memory store is used for tests. |
+| Optimization | OR-Tools (min-cost flow, CP-SAT), NetworkX |
+| Routing | Deterministic demo ETAs; opt-in Google Maps Routes API |
+| Tooling | pytest, ruff, Vitest, ESLint |
 
 ## Getting started
 
-### Prerequisites
-
-- Python 3.11+
-- Node.js 18+
-- PostgreSQL (optional for local use; SQLite works for tests and the demo)
-
-### Setup
+Prerequisites: Python 3.12, Node.js 20+, and a Firebase project with Firestore enabled.
 
 ```bash
-git clone <repo-url> bloodmesh
-cd bloodmesh
-
-cp .env.example .env        # then edit values as needed
-
-# Backend
-cd backend
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-alembic upgrade head
-cd ..
-
-# Frontend
-cd frontend && npm install && cd ..
+make install
+cp .env.example .env
 ```
 
-### Run
+### Connect Firestore
+
+1. In the Firebase console, create (or open) a project, then **Build → Firestore Database → Create database** (Native mode).
+2. **Project settings → Service accounts → Generate new private key.** Save the file as `firebase-service-account.json` in the repo root. It is gitignored; never commit it.
+3. In `.env`, set `FIREBASE_PROJECT_ID=<your project id>` and `FIREBASE_CREDENTIALS=firebase-service-account.json`.
+4. Optionally publish the deny-all client rules (the backend uses the Admin SDK, which bypasses them): `make deploy-rules`.
 
 ```bash
-make run        # starts backend and frontend
-make seed       # loads reproducible synthetic demo data
-make test       # backend and frontend tests
-make lint       # ruff, mypy, eslint
-make evaluate   # regenerates the evaluation report from scratch
+make seed       # writes the synthetic network to Firestore (replaces existing BloodMesh collections)
+make run        # API on http://127.0.0.1:8000  (OpenAPI docs at /docs)
+make frontend   # UI on http://127.0.0.1:5173  (proxies /api to :8000)
 ```
 
-> Command names reflect the planned Makefile. If a target is missing, check the project status below.
+To try it without Firebase, run `make run-memory`, which uses an in-process store that is seeded on startup and lost on exit.
+
+### Tests and lint
+
+```bash
+make test            # backend suite on the in-memory store
+make test-frontend   # typecheck + Vitest
+make lint            # ruff + eslint
+make test-firestore  # backend suite against your Firebase project, in throwaway test_* collections
+```
 
 ### Configuration
 
-All secrets come from environment variables. Never commit `.env`.
-
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | PostgreSQL / Supabase connection string |
-| `ROUTING_PROVIDER` | `google` or `haversine` |
-| `GOOGLE_MAPS_API_KEY` | Required only when `ROUTING_PROVIDER=google` |
-| `DEMO_CITY` | City used by the data generator (default: Delhi NCR) |
-
-With no API key, BloodMesh falls back to haversine distance estimates, clearly labeled as estimates rather than traffic-aware ETAs.
-
-## Demo data
-
-All demo data is **synthetic** and reproducible from a seed. Facility locations are real-world-style coordinates for the configured city and are flagged **"verify before use"** in the data file. They do not represent real inventory, real hospitals' stock or real blood bank operations.
-
-## API and approval workflow
-
-REST endpoints cover facilities, inventory, requests, running optimization, plan retrieval, donation recommendations, forecasts, and approve/reject. Interactive docs are served at `/docs` (OpenAPI).
-
-Approval uses a simple role field for the MVP. **Real authentication and authorization are out of scope** for this version and must be added before any real deployment.
+| `FIREBASE_PROJECT_ID` | Firebase project id |
+| `FIREBASE_CREDENTIALS` | Path to the service-account key (empty → Application Default Credentials) |
+| `FIRESTORE_COLLECTION_PREFIX` | Optional prefix to share one project between environments |
+| `FIRESTORE_CACHE_TTL_S` | Seconds to reuse whole-collection reads (default 2) |
+| `BLOODMESH_STORE` | `memory` to skip Firestore (tests, offline demo) |
+| `ROUTING_MODE` / `GOOGLE_MAPS_SERVER_API_KEY` | `google` uses live Routes API when a key is set; otherwise demo estimates, labelled as such |
+| `VITE_API_BASE_URL` | Frontend API origin; leave empty in dev |
 
 ## Demo walkthrough
 
-A 5-minute live demo script is in [`docs/demo-walkthrough.md`](docs/demo-walkthrough.md). The suggested flow:
-
-1. Show today's manager view: expiring units and shortages across the network.
-2. Create a request (for example, red cells for a hospital) and run the optimizer.
-3. Review the proposed split with ETA, expiry and the reasoning for each transfer.
-4. Show a platelet request where one bank is excluded because its route is too long.
-5. Approve the plan.
-6. Run a digital twin scenario and compare optimizer against baseline.
+1. **Overview**: five-stage workflow counts, network stock, shortages, near-expiry units and the facility map.
+2. **Blood requests** (as a hospital): create a request.
+3. **Overview** (as network admin): *Find transfer plan* with min-cost max-flow, then review *Why this split?* (per-bank units, ETA, expiry and reason) and any **targeted donor alerts**.
+4. **Transfer queue** (as the source blood bank): approve with a fee or credit, dispatch, then receive as the hospital. Inventory and requests update.
+5. **Forecast & risks**: WMA forecast, days of cover and held-out accuracy vs. naive.
+6. **Digital twin & KPIs**: run a scenario and compare the five KPIs against the nearest-bank baseline. Toggle shadow mode.
+7. **Benchmarks**: single-shot seeded strategy comparison with CSV export.
 
 ## Project status
 
-- [ ] Phase 0: Scaffold
-- [ ] Phase 1: Domain model and synthetic data
-- [ ] Phase 2: Routing service
-- [ ] Phase 3: Optimization engine and baseline
-- [ ] Phase 4: Forecasting
-- [ ] Phase 5: API and approval workflow
-- [ ] Phase 6: Digital twin and evaluation
-- [ ] Phase 7: Frontend
-- [ ] Phase 8: Hardening and demo
+**Implemented and tested**
+- Firestore persistence (transactions, ID counters, optimistic concurrency) and an in-memory test store
+- Min-cost max-flow engine; CP-SAT and baseline strategies; independent plan audit
+- Allocation breakdown with selection reasons; targeted donor alerts (raise, refresh, cover, resolve)
+- WMA forecasting with held-out evaluation
+- Digital twin: five scenarios, five KPIs, baseline comparison
+- Approval workflow (approve, dispatch, receive, reject, cancel) with an audit log
+- Shadow mode, traffic settings, inventory feed connector
+- Role-scoped API (demo headers)
 
-Tick each box only when the phase's tests pass and its docs are updated.
+**Partial**
+- Routing: demo ETAs by default; Google Routes is opt-in and untested against live traffic in this repo
+- Facility coordinates are approximate and marked *verify before use*
+- Role-based access is header-based for the demo; there is no real authentication
+
+**Planned (future scope)**
+- Platelet and plasma-specific optimisation and storage classes beyond the current shelf-life rules
+- EHR / LIS integration beyond the CSV feed connector
+- Regional and state-level coordination tiers
+- Real authentication (e.g. Firebase Auth) and clinical governance review
 
 ## Limitations
 
-- Synthetic data only; no integration with real hospital or blood bank systems.
-- Compatibility rules, shelf lives and transit limits are unverified defaults.
-- Forecasting is intentionally simple (weighted moving averages) and will not capture rare events.
-- Routing quality depends on the Google Maps Routes API; the offline fallback is an estimate.
-- Approval roles are not real authentication.
-- Evaluation reflects simulation behavior, not real-world outcomes. A field pilot would be needed to validate impact.
+- Synthetic data only. Compatibility rules, shelf lives and transit limits are unverified defaults that a transfusion medicine professional must review.
+- Forecasting is intentionally simple and will not capture rare events.
+- Min-cost flow is linear: it cannot price "one more shipment", so large orders may be split across several banks when reserve floors leave each bank only a few spare units.
+- Simulation results are not real-world outcomes; a field pilot would be needed.
 - Regulatory, privacy (including India's DPDP Act) and clinical governance review are required before any real deployment.
 
-## Roadmap
-
-Future scope, not yet built: regional and state-level coordination, partner system integrations, and additional component or product handling.
-
-## Contributing
-
-Work one phase at a time. Every change needs passing tests, lint and type checks, updated docs, and no committed secrets. Do not claim anything the code does not do.
-
-## License
-
-To be decided.
-
-## Team
-
-Team and contact details: _add here_.
+See [`docs/ALGORITHM.md`](docs/ALGORITHM.md) and [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).

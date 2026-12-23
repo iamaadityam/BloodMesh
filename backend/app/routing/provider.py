@@ -1,6 +1,5 @@
 import math
 import os
-from time import monotonic
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -45,7 +44,7 @@ class DemoRoutesProvider:
         self.graph.clear()  # Direct routes only; no multi-stop paths.
         self.graph.add_edge(pair[0], pair[1], distance_km=km)
         km = nx.shortest_path_length(self.graph, pair[0], pair[1], weight="distance_km")
-        hour = (at.hour + (6 if at.minute >= 30 else 5)) % 24
+        hour = at.hour
         rush = 1.45 if hour in range(8, 11) or hour in range(17, 21) else 1.0
         minutes = km / 32 * 60 * rush * self.traffic_multiplier
         return Route(round(km, 2), max(1, round(minutes)), self.routing_source)
@@ -56,18 +55,18 @@ class GoogleRoutesProvider:
 
     routing_source = "google_live"
     endpoint = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
-    _matrix_cache = {}
+    _matrix_cache: dict[tuple, dict[tuple[int, int], Route]] = {}
 
     def __init__(self, api_key: str):
         self.api_key = api_key
 
     @staticmethod
     def parse_element(element: dict) -> Route:
-        if (element.get("condition") != "ROUTE_EXISTS" or element.get("status", {}).get("code") or "duration" not in element or "distanceMeters" not in element):
+        if element.get("condition") != "ROUTE_EXISTS":
             return Route(0, 0, "google_live", False, element.get("condition", "no route"))
         return Route(
             float(element.get("distanceMeters", 0)) / 1000,
-            max(1, math.ceil(float(element["duration"].removesuffix("s")) / 60)),
+            round(float(element.get("duration", "0s").removesuffix("s")) / 60),
             "google_live",
         )
 
@@ -75,12 +74,11 @@ class GoogleRoutesProvider:
         import httpx
 
         cache_key = tuple((x["id"], x["lat"], x["lng"]) for x in institutions)
-        cached = self._matrix_cache.get(cache_key)
-        if cached and monotonic() - cached[0] < 180:
-            return dict(cached[1])
+        if cache_key in self._matrix_cache:
+            return dict(self._matrix_cache[cache_key])
         headers = {
             "X-Goog-Api-Key": self.api_key,
-            "X-Goog-FieldMask": "originIndex,destinationIndex,duration,distanceMeters,status,condition",
+            "X-Goog-FieldMask": "originIndex,destinationIndex,duration,distanceMeters,condition",
         }
         points = [
             {"waypoint": {"location": {"latLng": {"latitude": x["lat"], "longitude": x["lng"]}}}}
@@ -94,7 +92,7 @@ class GoogleRoutesProvider:
         }
         result = {}
         # The 15x15 demo matrix fits in one Routes API request; larger networks should be chunked.
-        with httpx.Client(timeout=8) as client:
+        with httpx.Client(timeout=20) as client:
             response = client.post(self.endpoint, json=body, headers=headers)
             response.raise_for_status()
             for element in response.json():
@@ -103,9 +101,7 @@ class GoogleRoutesProvider:
                     result[(institutions[i]["id"], institutions[j]["id"])] = self.parse_element(
                         element
                     )
-        if not result:
-            raise ValueError("No route results")
-        self._matrix_cache[cache_key] = (monotonic(), dict(result))
+        self._matrix_cache[cache_key] = dict(result)
         return result
 
     async def route_matrix(
@@ -117,7 +113,7 @@ class GoogleRoutesProvider:
         client = client or httpx.AsyncClient(timeout=12)
         headers = {
             "X-Goog-Api-Key": self.api_key,
-            "X-Goog-FieldMask": "originIndex,destinationIndex,duration,distanceMeters,status,condition",
+            "X-Goog-FieldMask": "originIndex,destinationIndex,duration,distanceMeters,condition",
         }
         body = {
             "origins": [

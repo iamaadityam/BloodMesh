@@ -4,9 +4,10 @@ from collections import defaultdict
 from time import perf_counter
 
 from backend.app.compatibility import substitution_penalty
-import networkx as nx
+from backend.app.config import COMPONENT_CONFIG, FIXED_SHIPMENT_COST_INR
 from backend.app.enums import BloodGroup, CompatMode, Component, SolverStatus, Strategy
 from backend.app.optimization.feasibility import audit_plan, check_candidate
+from backend.app.optimization.flow import min_cost_flow_plan
 
 URGENCY_ORDER = {"CRITICAL": 0, "URGENT": 1, "ROUTINE": 2}
 
@@ -43,8 +44,6 @@ def _greedy(state: dict, mode: CompatMode, strategy: Strategy):
     for r in reqs:
         candidates = []
         for b in state["batches"]:
-            if b["component"] != r["component"]:
-                continue
             if b["institution_id"] == r["institution_id"] or left_batch[b["id"]] <= 0:
                 continue
             result = check_candidate(b, r, state, mode)
@@ -71,84 +70,137 @@ def _greedy(state: dict, mode: CompatMode, strategy: Strategy):
     return plan
 
 
-def _flow(state, mode):
-    """Source -> reserve pool -> batch -> request -> sink, all integral capacities."""
-    graph = nx.DiGraph()
-    graph.add_nodes_from(("source", "sink"))
-    requests = sorted(state["requests"], key=lambda r: (r["required_by"], r["id"]))
-    demand = sum(r["quantity_outstanding"] for r in requests)
-    if not demand:
-        return [], "OPTIMAL", "NetworkX"
-    candidates = []
-    for b in sorted(state["batches"], key=lambda b: (b["expires_at"], b["id"])):
-        pool = (b["institution_id"], b["component"], b["blood_group"])
-        free = state["stock"].get(pool, 0) - state["reserves"].get(pool, 0)
-        if free <= 0 or b["quantity_available"] <= 0:
-            continue
-        batch = ("batch", b["id"])
-        for r in requests:
-            if b["institution_id"] == r["institution_id"] or b["component"] != r["component"]:
+def _cpsat(state: dict, mode: CompatMode, budget: float):
+    try:
+        from ortools.sat.python import cp_model
+    except ImportError:
+        return _greedy(state, mode, Strategy.NEAREST_FIRST), SolverStatus.UNKNOWN.value
+    batches = {b["id"]: b for b in state["batches"]}
+    requests = {r["id"]: r for r in state["requests"]}
+    arcs = []
+    for b in state["batches"]:
+        for r in state["requests"]:
+            if b["institution_id"] == r["institution_id"]:
                 continue
             check = check_candidate(b, r, state, mode)
-            if not check["feasible"]:
-                continue
-            graph.add_edge("source", pool, capacity=free, weight=0)
-            graph.add_edge(pool, batch, capacity=b["quantity_available"], weight=0)
-            life = (b["expires_at"] - state["now"]).total_seconds() / 3600
-            # A day less remaining life offsets 24 minutes of travel. Prefer exact groups.
-            cost = (round(min(life, 24 * 42)) + check["eta_minutes"]
-                    + round(check["distance_km"] * 2)
-                    + substitution_penalty(BloodGroup(b["blood_group"]), BloodGroup(r["blood_group"]))
-                    + check.get("corridor_cost", 0))
-            node = ("request", r["id"])
-            graph.add_edge(batch, node, capacity=check["capacity"], weight=cost)
-            candidates.append((batch, node))
-    # Fixed demand with bypass arcs. Each unfilled unit costs more than the entire
-    # possible routing cost. Among maximum flows prioritize critical, then urgent.
-    bound = 1 + demand * max((d["weight"] for _, _, d in graph.edges(data=True)), default=0)
-    for r in requests:
-        node = ("request", r["id"])
-        n = r["quantity_outstanding"]
-        penalty = {"ROUTINE": 0, "URGENT": 1, "CRITICAL": demand + 1}[r["urgency"]]
-        graph.add_edge("source", node, capacity=n, weight=bound * ((demand+1)**2 + penalty))
-        graph.add_edge(node, "sink", capacity=n, weight=0)
-    graph.nodes["source"]["demand"] = -demand
-    graph.nodes["sink"]["demand"] = demand
-    flows, engine = solve_graph(graph, demand)
-    plan = [{"batch_id": b[1], "request_id": r[1], "quantity": flows[b][r]}
-            for b, r in candidates if flows[b][r]]
-    return plan, "OPTIMAL", engine
-
-
-def solve_graph(graph, demand):
-    """Use the native solver when installed. Network simplex solves the same model."""
-    try:
-        from ortools.graph.python import min_cost_flow
-    except ImportError:
-        return nx.min_cost_flow(graph), "NetworkX"
-    ids = {n: i for i, n in enumerate(graph)}
-    solver = min_cost_flow.SimpleMinCostFlow()
-    arcs = {}
-    if max(d["weight"] for _, _, d in graph.edges(data=True)) * (demand+len(ids)) < 2**60:
-        for a, b, d in graph.edges(data=True):
-            arcs[a, b] = solver.add_arc_with_capacity_and_unit_cost(
-                ids[a], ids[b], d["capacity"], d["weight"])
-        solver.set_node_supply(ids["source"], demand)
-        solver.set_node_supply(ids["sink"], -demand)
-        if solver.solve() == solver.OPTIMAL:
-            flows = defaultdict(dict)
-            for (a, b), i in arcs.items():
-                flows[a][b] = solver.flow(i)
-            return flows, "OR-Tools"
-    return nx.min_cost_flow(graph), "NetworkX"
+            if check["feasible"]:
+                cap = min(check["capacity"], r["quantity_outstanding"])
+                if cap:
+                    arcs.append((b["id"], r["id"], cap, check))
+    model = cp_model.CpModel()
+    x = {}
+    pairs = set()
+    for bid, rid, cap, _ in arcs:
+        x[(bid, rid)] = model.NewIntVar(0, cap, f"x_{bid}_{rid}")
+        pairs.add((batches[bid]["institution_id"], requests[rid]["institution_id"]))
+    y = {pair: model.NewBoolVar(f"ship_{pair[0]}_{pair[1]}") for pair in pairs}
+    by_req = defaultdict(list)
+    by_batch = defaultdict(list)
+    by_source = defaultdict(list)
+    by_pair = defaultdict(list)
+    for bid, rid, cap, check in arcs:
+        var = x[(bid, rid)]
+        b = batches[bid]
+        r = requests[rid]
+        by_req[rid].append(var)
+        by_batch[bid].append(var)
+        key = (b["institution_id"], b["component"], b["blood_group"])
+        by_source[key].append(var)
+        by_pair[(b["institution_id"], r["institution_id"])].append(var)
+        model.Add(var <= cap * y[(b["institution_id"], r["institution_id"])])
+    unmet = {}
+    for rid, r in requests.items():
+        unmet[rid] = model.NewIntVar(0, r["quantity_outstanding"], f"unmet_{rid}")
+        model.Add(sum(by_req[rid]) + unmet[rid] == r["quantity_outstanding"])
+    for bid, vs in by_batch.items():
+        model.Add(sum(vs) <= batches[bid]["quantity_available"])
+    for key, vs in by_source.items():
+        model.Add(sum(vs) <= max(0, state["stock"].get(key, 0) - state["reserves"].get(key, 0)))
+    # Lexicographic objective stages. Stop as soon as a stage is not proved optimal.
+    expiring = []
+    arc_lookup = {(bid, rid): check for bid, rid, _, check in arcs}
+    for bid, rid, _, _ in arcs:
+        if arc_lookup[(bid, rid)]["expiry_margin_hours"] <= 72:
+            expiring.append(x[(bid, rid)])
+    cost_terms = []
+    sub_terms = []
+    for bid, rid, _, check in arcs:
+        var = x[(bid, rid)]
+        fee = COMPONENT_CONFIG[Component(batches[bid]["component"])].fee_inr_per_unit
+        cost_terms.append(var * (check["eta_minutes"] + fee))
+        sub_terms.append(
+            var
+            * substitution_penalty(
+                BloodGroup(batches[bid]["blood_group"]), BloodGroup(requests[rid]["blood_group"])
+            )
+        )
+    cost_terms += [v * FIXED_SHIPMENT_COST_INR for v in y.values()]
+    objectives = [
+        sum(unmet[r["id"]] for r in requests.values() if r["urgency"] == "CRITICAL"),
+        sum(unmet[r["id"]] for r in requests.values() if r["urgency"] == "URGENT"),
+        sum(unmet[r["id"]] for r in requests.values() if r["urgency"] == "ROUTINE"),
+        -sum(expiring),
+        sum(cost_terms),
+        sum(y.values()),
+        sum(sub_terms),
+    ]
+    stage_seconds = max(0.02, budget / len(objectives))
+    status_names = {
+        cp_model.OPTIMAL: "OPTIMAL",
+        cp_model.FEASIBLE: "FEASIBLE",
+        cp_model.INFEASIBLE: "INFEASIBLE",
+        cp_model.UNKNOWN: "UNKNOWN",
+    }
+    all_optimal = True
+    last_status = "OPTIMAL"
+    solved = False
+    best_values = {}
+    solver = cp_model.CpSolver()
+    solver.parameters.num_search_workers = 1
+    solver.parameters.random_seed = 42
+    for objective in objectives:
+        model.Minimize(objective)
+        solver.parameters.max_time_in_seconds = stage_seconds
+        status = solver.Solve(model)
+        last_status = status_names.get(status, "UNKNOWN")
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            if not solved:
+                return [], last_status
+            all_optimal = False
+            break
+        solved = True
+        # Keep this stage's solution: a later stage that times out leaves the solver without
+        # a valid assignment, and reading values from it returns garbage.
+        best_values = {key: solver.Value(var) for key, var in x.items()}
+        best = int(round(solver.ObjectiveValue()))
+        if status != cp_model.OPTIMAL:
+            all_optimal = False
+            break
+        model.Add(objective == best)
+    plan = []
+    if solved:
+        for bid, rid, _, _ in arcs:
+            qty = best_values[(bid, rid)]
+            if qty:
+                plan.append({"batch_id": bid, "request_id": rid, "quantity": qty})
+    return plan, (
+        SolverStatus.OPTIMAL.value
+        if all_optimal
+        else SolverStatus.FEASIBLE.value
+        if solved
+        else last_status
+    )
 
 
 def optimize(state: dict, strategy: Strategy, compat_mode: CompatMode, time_budget_s: float = 2.0):
     started = perf_counter()
+    diagnostics = {}
     if strategy == Strategy.BLOODMESH:
-        plan, status, engine = _flow(state, compat_mode)
+        plan, status = _cpsat(state, compat_mode, max(0.15, time_budget_s))
+    elif strategy == Strategy.MIN_COST_FLOW:
+        plan, _solver, diagnostics = min_cost_flow_plan(state, compat_mode)
+        status = SolverStatus.OPTIMAL.value
     else:
-        engine = "Greedy"
         plan, status = _greedy(state, compat_mode, strategy), SolverStatus.FEASIBLE.value
     violations = audit_plan(plan, state, compat_mode)
     if violations:
@@ -175,6 +227,6 @@ def optimize(state: dict, strategy: Strategy, compat_mode: CompatMode, time_budg
         "plan": plan,
         "unmet": unmet,
         "solver_status": status,
-        "engine": engine,
         "runtime_ms": round((perf_counter() - started) * 1000, 3),
+        "diagnostics": diagnostics,
     }

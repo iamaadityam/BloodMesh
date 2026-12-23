@@ -1,17 +1,42 @@
-.PHONY: install seed run test benchmark
+.PHONY: install seed run run-memory test test-frontend test-firestore lint benchmark frontend deploy-rules
+
+PYTHON ?= python
+FIREBASE ?= npx --yes firebase-tools@15
 
 install:
-	python -m pip install -r requirements.txt
+	$(PYTHON) -m pip install -r requirements.txt
+	cd frontend && npm ci
 
 seed:
-	python -m backend.app.seed
+	$(PYTHON) -m backend.app.seed
 
 run:
-	python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
+	$(PYTHON) -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
+
+# No Firebase needed: in-process store, auto-seeded on startup, lost on exit.
+run-memory:
+	BLOODMESH_STORE=memory $(PYTHON) -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+
+frontend:
+	cd frontend && npm run dev
 
 test:
-	python -m pytest
+	$(PYTHON) -m pytest
+
+test-frontend:
+	cd frontend && npx tsc -b && npx vitest run
+
+# Same suite against your Firebase project (throwaway test_* collections per test).
+test-firestore:
+	BLOODMESH_TEST_STORE=firestore $(PYTHON) -m pytest
+
+# Publish firestore.rules (deny all direct client access) to your Firebase project.
+deploy-rules:
+	$(FIREBASE) deploy --only firestore:rules --project $$FIREBASE_PROJECT_ID
+
+lint:
+	$(PYTHON) -m ruff check backend tests
+	cd frontend && npx eslint .
 
 benchmark:
-	python -m backend.app.benchmark_cli
-
+	$(PYTHON) -m backend.app.benchmark_cli
