@@ -16,6 +16,8 @@ const ALREADY_SHOWN = [/critical synthetic request/i, /expire within 72 hours/i,
 
 interface OverviewViewProps {
   dashboard: DashboardData | null
+  /** Units that have not expired, reserved ones included. */
+  inStock: number
   /** Overrides the dashboard's figure for a single facility. */
   freeToShare?: number
   /** Cleared units that are still in date and expire within 72 hours. */
@@ -30,7 +32,7 @@ interface OverviewViewProps {
   onOpenGroup: (group: BloodGroup) => void
 }
 
-export function OverviewView({ dashboard, freeToShare, expiringSoon, stock, pipeline, plan, map, donors, onNavigate, onOpenGroup }: OverviewViewProps) {
+export function OverviewView({ dashboard, freeToShare, inStock, expiringSoon, stock, pipeline, plan, map, donors, onNavigate, onOpenGroup }: OverviewViewProps) {
   const planRef = useRef<HTMLDivElement>(null)
   const alerts = (dashboard?.alerts ?? []).filter((a) => !ALREADY_SHOWN.some((p) => p.test(a.text)))
   const breakdown = plan.latestRun?.allocation_breakdown ?? []
@@ -45,7 +47,7 @@ export function OverviewView({ dashboard, freeToShare, expiringSoon, stock, pipe
   return (
     <div className="bm-stack">
       <div>
-        <Figures dashboard={dashboard} freeToShare={freeToShare} expiring={expiringSoon} onNavigate={onNavigate} />
+        <Figures dashboard={dashboard} freeToShare={freeToShare} inStock={inStock} expiring={expiringSoon} onNavigate={onNavigate} />
         <WorkflowPipeline stats={pipeline} onNavigate={openStage} />
       </div>
 
@@ -72,14 +74,14 @@ export function OverviewView({ dashboard, freeToShare, expiringSoon, stock, pipe
   )
 }
 
-function Figures({ dashboard, freeToShare, expiring, onNavigate }: { dashboard: DashboardData | null; freeToShare?: number; expiring: number; onNavigate: (tab: NavTab) => void }) {
+function Figures({ dashboard, freeToShare, inStock, expiring, onNavigate }: { dashboard: DashboardData | null; freeToShare?: number; inStock: number; expiring: number; onNavigate: (tab: NavTab) => void }) {
   const unmet = dashboard?.unmet_units ?? 0
   const critical = dashboard?.critical_open_requests ?? 0
   const items: Array<{ label: string; value: number; note: string; tab: NavTab; tone?: string }> = [
     { label: 'Still needed', value: unmet, note: 'units on open requests', tab: 'requests', tone: unmet > 0 ? 'text-critical' : '' },
     { label: 'Critical requests', value: critical, note: 'open now', tab: 'requests', tone: critical > 0 ? 'text-critical' : '' },
     { label: 'Expiring within 72 hours', value: expiring, note: 'units to use or move', tab: 'inventory', tone: expiring > 0 ? 'text-warn' : '' },
-    { label: 'Free to share', value: freeToShare ?? dashboard?.transferable_units ?? 0, note: `of ${dashboard?.total_units ?? 0} units in stock`, tab: 'inventory' },
+    { label: 'Free to share', value: freeToShare ?? dashboard?.transferable_units ?? 0, note: `of ${inStock.toLocaleString()} units in stock`, tab: 'inventory' },
   ]
   return (
     <div className="bm-figures">

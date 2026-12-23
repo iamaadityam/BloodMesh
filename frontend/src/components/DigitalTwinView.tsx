@@ -69,6 +69,7 @@ export function DigitalTwinView({
   result,
   running,
   settings,
+  liveTravelTimes = false,
   onRun,
   onUpdateSettings,
 }: {
@@ -76,6 +77,8 @@ export function DigitalTwinView({
   result: TwinResponse | null
   running: boolean
   settings: NetworkSettings | null
+  /** The traffic setting only changes estimated travel times. */
+  liveTravelTimes?: boolean
   onRun: (p: { scenario: TwinScenario; seeds: number; horizon_hours: number; replan_hours: number; compat_mode: CompatMode }) => void
   onUpdateSettings: (p: Partial<Omit<NetworkSettings, 'storage_backend'>>) => Promise<void>
 }) {
@@ -152,7 +155,7 @@ export function DigitalTwinView({
 
       <Results result={result} running={running} />
       {result && <Timeline result={result} />}
-      <SharedSettings settings={settings} onUpdate={onUpdateSettings} />
+      <SharedSettings settings={settings} liveTravelTimes={liveTravelTimes} onUpdate={onUpdateSettings} />
     </div>
   )
 }
@@ -395,9 +398,11 @@ function Timeline({ result }: { result: TwinResponse }) {
 
 function SharedSettings({
   settings,
+  liveTravelTimes,
   onUpdate,
 }: {
   settings: NetworkSettings | null
+  liveTravelTimes: boolean
   onUpdate: (p: Partial<Omit<NetworkSettings, 'storage_backend'>>) => Promise<void>
 }) {
   return (
@@ -432,7 +437,9 @@ function SharedSettings({
           <div className="min-w-0">
             <h3>Traffic</h3>
             <p className="max-w-[68ch] text-ink-2">
-              Lengthens the travel times used in new plans, benchmarks and digital twin runs.
+              {liveTravelTimes
+                ? 'Has no effect now, because live travel times are in use. It only lengthens estimated ones.'
+                : 'Lengthens the travel times used in new plans, benchmarks and digital twin runs.'}
             </p>
           </div>
           <Segments

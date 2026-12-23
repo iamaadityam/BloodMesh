@@ -102,7 +102,11 @@ function QueuePanel({
     <Panel
       title="Transfers between facilities"
       tags={<DemoBadge />}
-      note="Nothing moves until staff approve it."
+      note={
+        role === 'HOSPITAL'
+          ? 'Transfers to your hospital. If a plan takes units from your hospital, the network admin handles that transfer and it is not listed here.'
+          : 'Nothing moves until staff approve it.'
+      }
       ruled
       flush
       actions={
@@ -127,7 +131,7 @@ function QueuePanel({
         <EmptyState title="No transfers yet">
           {role === 'NETWORK_ADMIN'
             ? 'Choose “Find transfer plan” on the Overview page. Proposed transfers then appear here for approval.'
-            : 'Transfers for your facility appear here once a transfer plan includes it.'}
+            : `Transfers ${role === 'HOSPITAL' ? 'to' : 'from'} your facility appear here once a transfer plan includes them.`}
         </EmptyState>
       ) : visible.length === 0 && filter !== 'ALL' ? (
         <EmptyState
@@ -170,8 +174,8 @@ function QueuePanel({
 
 const settlementText = (t: TransferItem) => {
   if (t.status === 'RECOMMENDED') return 'Chosen when approved'
-  // Cancelling an approved transfer removes its fee or credit entry.
-  if (t.status === 'CANCELLED' || !t.settlement) return 'None'
+  // Cancelling or rejecting an approved transfer removes its fee or credit entry.
+  if (t.status === 'CANCELLED' || t.status === 'REJECTED' || !t.settlement) return 'None'
   return t.settlement === 'FEE' ? 'Fee charged' : 'Units owed back, no fee'
 }
 

@@ -13,7 +13,7 @@ import { RisksForecastView } from './components/RisksForecastView'
 import { TransfersQueueView, type QueueTab } from './components/TransfersQueueView'
 import { Button } from './components/ui/Button'
 import { restoreFocus } from './lib/dom'
-import { plural } from './lib/format'
+import { parseUtc, plural } from './lib/format'
 import { LIVE_TRANSFER, STRATEGY_SHORT, codeLabel } from './lib/labels'
 import { unitsByGroup } from './lib/stock'
 import { Toasts } from './components/ui/Toasts'
@@ -83,13 +83,13 @@ const PAGE_COPY: Record<NavTab, { title: string; description: string }> = {
 const isOwnTransfer = (t: TransferItem, who: ActorContext) =>
   who.role === 'NETWORK_ADMIN' || (who.role === 'HOSPITAL' ? t.destination_id : t.source_id) === who.institutionId
 
-/** What an SOS request's new plan did. The network's totals are for the network admin only. */
-const sosOutcome = ({ totals, transfers }: OptimizationRunPayload, who: ActorContext) => {
-  if (who.role === 'NETWORK_ADMIN') return `The new plan matches ${totals.fulfilled} of ${totals.requested} units across the network.`
-  const own = transfers.filter((t) => isOwnTransfer(t, who))
-  if (own.length === 0) return 'The new plan found no stock it could send to your facility.'
-  const units = own.reduce((sum, t) => sum + t.quantity, 0)
-  return `The new plan proposes ${plural(own.length, 'transfer')} to your facility, ${plural(units, 'unit')} in all.`
+/** What the new plan does for an SOS request. Its other transfers are for other requests, so they are left out. */
+const sosOutcome = ({ unmet }: OptimizationRunPayload, { id, quantity_outstanding: needed }: BloodRequest) => {
+  const missing = unmet.find((u) => u.request_id === id)
+  const matched = needed - (missing?.unmet_units ?? missing?.quantity ?? 0)
+  return matched > 0
+    ? `The new plan matches ${matched} of its ${plural(needed, 'unit')}, once the transfers are approved.`
+    : `The new plan found no stock for it, so ${plural(needed, 'unit')} ${needed === 1 ? 'is' : 'are'} still needed.`
 }
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Unexpected error')
@@ -121,14 +121,16 @@ export default function App() {
   const [browsedRun, setBrowsedRun] = useState<OptimizationRunPayload | null>(null)
   const [optHistory, setOptHistory] = useState<OptimizationHistoryItem[]>([])
   const [selectedTransferId, setSelectedTransferId] = useState<number | null>(null)
+  /** The transfer this viewer has just decided on. It stays in a facility's plan until they move on. */
+  const [decidedId, setDecidedId] = useState<number | null>(null)
   const [newRequest, setNewRequest] = useState(false)
   const [stockGroup, setStockGroup] = useState<BloodGroup | ''>('')
   const [queueTab, setQueueTab] = useState<QueueTab>('queue')
 
   const [benchmark, setBenchmark] = useState<BenchmarkResponse | null>(null)
   const [disruption, setDisruption] = useState<DisruptionResponse | null>(null)
-  /** The last plan made with simulated heavy traffic. The API does not mark such a plan. */
-  const [trafficRunId, setTrafficRunId] = useState<string | null>(null)
+  /** Plans made with simulated heavy traffic since the page was opened. The API does not mark them. */
+  const [trafficRunIds, setTrafficRunIds] = useState<ReadonlySet<string>>(new Set())
   const [donorAlerts, setDonorAlerts] = useState<DonorAlert[]>([])
   const [networkSettings, setNetworkSettings] = useState<NetworkSettings | null>(null)
   const [twin, setTwin] = useState<TwinResponse | null>(null)
@@ -150,6 +152,10 @@ export default function App() {
   const viewRef = useRef({ actor, horizonHours })
   const refreshSeq = useRef(0)
   const planSeq = useRef(0)
+  const resetSeq = useRef(0)
+  /** Goes up with each choice of an earlier plan, and with whatever closes one. */
+  const browseSeq = useRef(0)
+  const settingsSeq = useRef(0)
 
   const headingRef = useRef<HTMLHeadingElement>(null)
   const focusHeading = useRef(false)
@@ -167,6 +173,7 @@ export default function App() {
     currentTab.current = tab
     setStockGroup('')
     setNewRequest(false)
+    setDecidedId(null)
     setQueueTab('queue')
     setActiveTab(tab)
     window.scrollTo({ top: 0 })
@@ -189,15 +196,25 @@ export default function App() {
     setNewRequest(true)
   }
 
-  const notify = (msg: string) => {
-    setNoticeMsg(msg)
+  /** Each action starts without the messages of earlier ones. A success then never hides another action's error. */
+  const clearMessages = () => {
     setErrorMsg(null)
-  }
-
-  const reportError = (err: unknown) => {
-    setErrorMsg(errorText(err))
     setNoticeMsg(null)
   }
+
+  /** An action can finish after its team has been swapped for another. That team must not see its data. */
+  const isViewing = (who: ActorContext) => {
+    const now = viewRef.current.actor
+    return now.role === who.role && now.institutionId === who.institutionId
+  }
+
+  const notify = (msg: string) => {
+    if (isViewing(actor)) setNoticeMsg(msg)
+  }
+
+  const reportError = (err: unknown) =>
+    setErrorMsg(isViewing(actor) ? errorText(err) : 'An action that was started before the viewer changed did not go through.')
+
 
   /**
    * Loads the admin's plans. They are kept even if the viewer changes meanwhile: only a newer
@@ -230,6 +247,7 @@ export default function App() {
     const seq = ++refreshSeq.current
     const outdated = () => seq !== refreshSeq.current
     const { actor: ctx, horizonHours: horizon } = viewRef.current
+    const settingsAtStart = settingsSeq.current
 
     const loadView = async () => {
       const [d, insts, inv, reqs, trs, led, logs, rsk, alerts, settings] = await Promise.all([
@@ -258,7 +276,8 @@ export default function App() {
       setAuditLogs(logs)
       setRisks({ data: rsk, hours: horizon })
       setDonorAlerts(alerts)
-      setNetworkSettings(settings)
+      // These may have been read before a change that was made while everything loaded.
+      if (settingsAtStart === settingsSeq.current) setNetworkSettings(settings)
     }
 
     const [view, plan, status] = await Promise.allSettled([
@@ -270,7 +289,6 @@ export default function App() {
     setHealth(status.status === 'fulfilled' ? status.value : null)
     const failed = view.status === 'rejected' ? view : plan.status === 'rejected' ? plan : null
     setLoadError(failed && errorText(failed.reason))
-    if (!failed) setErrorMsg(null)
   }, [loadPlan])
 
   useEffect(() => {
@@ -289,14 +307,17 @@ export default function App() {
     // The page opens afresh for the new viewer, without the filter or form that a link asked for.
     setStockGroup('')
     setNewRequest(false)
+    setDecidedId(null)
     // These describe the previous viewer's page.
     setLoadError(null)
-    setErrorMsg(null)
-    setNoticeMsg(null)
+    clearMessages()
   }
 
-  /** An action can finish after its team has been swapped for another. That team must not see its data. */
-  const isViewing = (who: ActorContext) => viewRef.current.actor === who
+  /** A change that is refused because the record has moved on means that the page is out of date. */
+  const refused = async (err: unknown) => {
+    if (err instanceof ApiError && (err.status === 409 || err.status === 404)) await refreshAll()
+    reportError(err)
+  }
 
   /** For actions that write to the activity log but change nothing else on screen. */
   const refreshLogs = async () => {
@@ -312,9 +333,11 @@ export default function App() {
   /** A new plan replaces the one on screen, and any disruption result that described it. */
   const showNewRun = (run: OptimizationRunPayload, who: ActorContext) => {
     planSeq.current++
+    browseSeq.current++
     setLatestRun(run)
     setPlanFailed(false)
     setBrowsedRun(null)
+    setDecidedId(null)
     setDisruption(null)
     if (!isViewing(who)) return
     // Update the list at once, whether or not the reload that follows succeeds. The API has
@@ -331,11 +354,14 @@ export default function App() {
   }
 
   const handleResetDemo = async () => {
+    clearMessages()
     setResetting(true)
     try {
       await api.resetDemo(actor, 42)
       setDisruption(null)
       planSeq.current++
+      browseSeq.current++
+      resetSeq.current++
       setLatestRun(null)
       setBrowsedRun(null)
       setOptHistory([])
@@ -343,6 +369,7 @@ export default function App() {
       setBenchmark(null)
       setTwin(null)
       setSelectedTransferId(null)
+      setDecidedId(null)
       setResetCount((n) => n + 1)
       await refreshAll()
       notify('Demo data has been reset to its starting state.')
@@ -358,46 +385,83 @@ export default function App() {
     compat_mode: CompatMode
     time_budget_s: number
   }) => {
+    clearMessages()
     setRunningOpt(true)
     try {
       const run = await api.runOptimization(actor, params)
       showNewRun(run, actor)
       await refreshAll()
       const { fulfilled, requested } = run.totals
-      notify(
-        isViewing(actor)
-          ? `Transfer plan ready: ${fulfilled} of ${requested} requested units matched.`
-          : 'The network admin’s new transfer plan is ready.',
-      )
+      if (isViewing(actor)) notify(`Transfer plan ready: ${fulfilled} of ${requested} requested units matched.`)
+      else setNoticeMsg('The network admin’s new transfer plan is ready.')
     } catch (err) {
-      reportError(err)
+      await refused(err)
     } finally {
       setRunningOpt(false)
     }
   }
 
-  const handleUpdateDonorAlert = async (id: number, status: 'RESOLVED' | 'CANCELLED') => {
+  /** Makes one change, loads the page again and says what happened. */
+  const change = async <R,>(action: () => Promise<R>, done: (result: R) => string): Promise<R> => {
+    clearMessages()
     try {
-      await api.updateDonorAlert(actor, id, status)
+      const result = await action()
       await refreshAll()
-      notify(status === 'RESOLVED' ? 'Donor alert marked as covered by donors.' : 'Donor alert cancelled.')
+      notify(done(result))
+      return result
     } catch (err) {
-      reportError(err)
+      await refused(err)
+      throw err
     }
+  }
+  /** For callers with nothing to keep open: change() has already shown the error. */
+  const reported = () => undefined
+
+  const handleUpdateDonorAlert = async (id: number, status: 'RESOLVED' | 'CANCELLED') => {
+    await change(
+      () => api.updateDonorAlert(actor, id, status),
+      () => (status === 'RESOLVED' ? 'Donor alert marked as covered by donors.' : 'Donor alert cancelled.'),
+    ).catch(reported)
   }
 
   const handleUpdateSettings = async (payload: Partial<Omit<NetworkSettings, 'storage_backend'>>) => {
+    clearMessages()
+    settingsSeq.current++
     try {
       const updated = await api.updateNetworkSettings(actor, payload)
+      settingsSeq.current++
       setNetworkSettings(updated)
       if (payload.shadow_mode !== undefined) {
         notify(updated.shadow_mode ? 'Shadow mode on: plans are recorded but cannot be approved.' : 'Shadow mode off: approvals re-enabled.')
       } else if (payload.traffic_multiplier !== undefined) {
-        notify(`Traffic multiplier set to ×${updated.traffic_multiplier}. Re-run the plan to use new travel times.`)
+        notify(
+          `Traffic multiplier set to ×${updated.traffic_multiplier}. ${
+            health?.routing_source === 'google_live' ? 'It has no effect while live travel times are in use.' : 'Re-run the plan to use new travel times.'
+          }`,
+        )
       }
       await refreshLogs()
     } catch (err) {
-      reportError(err)
+      await refused(err)
+    }
+  }
+
+  /**
+   * A simulation can take a minute. If the demo data was reset meanwhile, its result describes stock
+   * that is gone, or the API refuses to save it. Say so instead of showing either.
+   */
+  const runSimulation = async <R,>(name: string, simulate: () => Promise<R>, show: (result: R) => Promise<void> | void) => {
+    clearMessages()
+    const resets = resetSeq.current
+    const outdated = () => resets !== resetSeq.current
+    const discard = () => notify(`The demo data was reset during the ${name}, so its result is not shown. Run it again to use the new data.`)
+    try {
+      const result = await simulate()
+      if (outdated()) discard()
+      else await show(result)
+    } catch (err) {
+      if (outdated()) discard()
+      else await refused(err)
     }
   }
 
@@ -409,98 +473,62 @@ export default function App() {
     compat_mode: CompatMode
   }) => {
     setRunningTwin(true)
-    try {
-      const res = await api.runTwin(actor, params)
+    await runSimulation('digital twin run', () => api.runTwin(actor, params), async (res) => {
       setTwin(res)
       notify(`Digital twin finished: ${res.scenario_description}`)
       await refreshLogs()
-    } catch (err) {
-      reportError(err)
-    } finally {
-      setRunningTwin(false)
-    }
+    })
+    setRunningTwin(false)
   }
 
   const handleInventoryFeed = async (institutionId: number, csv: string): Promise<InventoryFeedResult> => {
-    try {
-      const res = await api.inventoryFeed(actor, { institution_id: institutionId, csv })
-      await refreshAll()
-      notify(`Stock synced: ${res.created} added, ${res.updated} updated, ${res.rejected.length} rejected.`)
-      return res
-    } catch (err) {
-      reportError(err)
-      throw err
-    }
+    return change(
+      () => api.inventoryFeed(actor, { institution_id: institutionId, csv }),
+      (res) => `Stock synced: ${res.created} added, ${res.updated} updated, ${res.rejected.length} rejected.`,
+    )
   }
 
   const handleSelectRunId = async (runId: string) => {
+    clearMessages()
+    const seq = ++browseSeq.current
     if (runId === latestRun?.id) {
       setBrowsedRun(null)
       return
     }
     try {
-      setBrowsedRun(await api.getOptimizationRun(actor, runId))
+      const run = await api.getOptimizationRun(actor, runId)
+      if (seq === browseSeq.current) setBrowsedRun(run)
     } catch (err) {
-      reportError(err)
+      if (seq === browseSeq.current) await refused(err)
     }
   }
 
   const handleApproveTransfer = async (id: number, settlement: Settlement) => {
-    try {
-      await api.approveTransfer(actor, id, settlement)
-      await refreshAll()
-      notify(`Transfer #${id} approved ${settlement === 'FEE' ? 'with a fee' : 'as credit'}.`)
-    } catch (err) {
-      reportError(err)
-    }
+    setDecidedId(id)
+    await change(() => api.approveTransfer(actor, id, settlement), () => `Transfer #${id} approved ${settlement === 'FEE' ? 'with a fee' : 'as credit'}.`).catch(reported)
   }
 
   const handleRejectTransfer = async (id: number, reason?: string) => {
-    try {
-      await api.rejectTransfer(actor, id, reason)
-      await refreshAll()
-      notify(`Transfer #${id} rejected.`)
-    } catch (err) {
-      reportError(err)
-    }
+    setDecidedId(id)
+    await change(() => api.rejectTransfer(actor, id, reason), () => `Transfer #${id} rejected.`).catch(reported)
   }
 
   const handleCancelTransfer = async (id: number, reason?: string) => {
-    try {
-      await api.cancelTransfer(actor, id, reason)
-      await refreshAll()
-      notify(`Transfer #${id} cancelled.`)
-    } catch (err) {
-      reportError(err)
-    }
+    await change(() => api.cancelTransfer(actor, id, reason), () => `Transfer #${id} cancelled.`).catch(reported)
   }
 
   const handleDispatchTransfer = async (id: number) => {
-    try {
-      await api.dispatchTransfer(actor, id, {
-        cold_chain_ok: true,
-        packaging_ok: true,
-        documents_ok: true,
-      })
-      await refreshAll()
-      notify(`Transfer #${id} dispatched.`)
-    } catch (err) {
-      reportError(err)
-    }
+    await change(
+      () => api.dispatchTransfer(actor, id, { cold_chain_ok: true, packaging_ok: true, documents_ok: true }),
+      () => `Transfer #${id} dispatched.`,
+    ).catch(reported)
   }
 
   const handleReceiveTransfer = async (id: number) => {
-    try {
-      await api.receiveTransfer(actor, id, {
-        visual_inspection_ok: true,
-        temp_ok: true,
-        documents_ok: true,
-      })
-      await refreshAll()
-      notify(`Transfer #${id} received and inventory updated.`)
-    } catch (err) {
-      reportError(err)
-    }
+    await change(
+      () => api.receiveTransfer(actor, id, { visual_inspection_ok: true, temp_ok: true, documents_ok: true }),
+      () => `Transfer #${id} received and inventory updated.`,
+    ).catch(reported)
   }
 
   const handleCreateBatch = async (payload: {
@@ -511,26 +539,53 @@ export default function App() {
     collected_at: string
     screening_status: ScreeningStatus
   }) => {
-    try {
-      await api.createInventory(actor, payload)
-      await refreshAll()
-      notify('Stock batch added to the demo data.')
-    } catch (err) {
-      reportError(err)
-      throw err
-    }
+    await change(() => api.createInventory(actor, payload), () => 'Stock batch added to the demo data.')
   }
 
   const handlePatchBatch = async (
     batchId: number,
     payload: { screening_status?: ScreeningStatus; quantity_available?: number },
   ) => {
-    try {
-      await api.patchInventory(actor, batchId, payload)
-      await refreshAll()
-      notify(`Batch #${batchId} updated.`)
-    } catch (err) {
+    await change(() => api.patchInventory(actor, batchId, payload), () => `Batch #${batchId} updated.`).catch(reported)
+  }
+
+  /**
+   * The API saves an SOS request before it plans for it, so the request can exist although the call failed.
+   * The deadline tells it from a colleague's request for the same units: the form sends it to the millisecond.
+   */
+  const findSavedSos = async (sent: { institution_id: number; component: ComponentType; blood_group: BloodGroup; quantity: number; required_by: string }) => {
+    const [all, moves] = await Promise.all([api.requests(actor), api.transfers(actor)])
+    const request = all.find(
+      (r) =>
+        r.is_sos &&
+        r.institution_id === sent.institution_id &&
+        r.component === sent.component &&
+        r.blood_group === sent.blood_group &&
+        r.quantity_requested === sent.quantity &&
+        parseUtc(r.required_by).getTime() === parseUtc(sent.required_by).getTime(),
+    )
+    return request && { id: request.id, planned: moves.some((t) => LIVE_TRANSFER.has(t.status) && t.request_ids.includes(request.id)) }
+  }
+
+  const sosFailed = async (err: unknown, sent: Parameters<typeof findSavedSos>[0], facility: string) => {
+    // Any other refusal comes before the request is saved.
+    const maybeSaved = !(err instanceof ApiError) || err.status === 409 || err.status >= 500
+    const saved = maybeSaved ? await findSavedSos(sent).catch(() => null) : undefined
+    await refreshAll()
+    if (saved === undefined) {
       reportError(err)
+    } else if (saved === null) {
+      setErrorMsg(`The network did not answer, so the SOS for ${facility} may or may not be saved. Check the request list before you send it again.`)
+    } else {
+      if (isViewing(actor) && currentTab.current === 'requests') openPage('overview')
+      const name = `SOS request #${saved.id} for ${facility}`
+      if (saved.planned) setNoticeMsg(`${name} is saved, and a transfer plan includes units for it.`)
+      else
+        setErrorMsg(
+          `${name} is saved, but no transfer is planned for it. Do not send it again. ${
+            actor.role === 'NETWORK_ADMIN' ? 'Choose “Find transfer plan” to plan it.' : 'Ask the network admin to find a transfer plan.'
+          }`,
+        )
     }
   }
 
@@ -543,23 +598,25 @@ export default function App() {
     required_by: string
     is_sos: boolean
   }) => {
+    clearMessages()
+    const facility = networkRoster.find((i) => i.id === payload.institution_id)?.name ?? `facility #${payload.institution_id}`
     try {
       const res = await api.createRequest(actor, payload)
       const sos = 'run' in res
       const name = sos ? `SOS request #${res.request.id}` : `Request #${res.id}`
       if (sos) showNewRun(res.run, actor)
       if (!isViewing(actor)) {
-        const facility = networkRoster.find((i) => i.id === payload.institution_id)?.name ?? `facility #${payload.institution_id}`
-        notify(`${name} created for ${facility}.`)
+        setNoticeMsg(`${name} created for ${facility}.`)
       } else if (sos) {
-        openPage('overview')
-        notify(`${name} created. ${sosOutcome(res.run, actor)}`)
+        if (currentTab.current === 'requests') openPage('overview')
+        notify(`${name} created. ${sosOutcome(res.run, res.request)}`)
       } else {
         notify(`${name} created.`)
       }
       await refreshAll()
     } catch (err) {
-      reportError(err)
+      if (payload.is_sos) await sosFailed(err, payload, facility)
+      else await refused(err)
     }
   }
 
@@ -570,17 +627,19 @@ export default function App() {
     to_id?: number
     traffic_multiplier?: number
   }) => {
+    clearMessages()
     setRunningDisruption(true)
     try {
       const res = await api.runDisruption(actor, params)
       showNewRun(res.after_run, actor)
-      if (params.type === 'TRAFFIC') setTrafficRunId(res.after_run.id)
-      await refreshAll()
+      if (params.type === 'TRAFFIC') setTrafficRunIds((ids) => new Set(ids).add(res.after_run.id))
       setDisruption(res)
+      await refreshAll()
       const { fulfilled, requested } = res.after_run.totals
-      notify(`Disruption simulated.${isViewing(actor) ? ` The new plan matches ${fulfilled} of ${requested} units.` : ''}`)
+      if (isViewing(actor)) notify(`Disruption simulated. The new plan matches ${fulfilled} of ${requested} units.`)
+      else setNoticeMsg('Disruption simulated.')
     } catch (err) {
-      reportError(err)
+      await refused(err)
     } finally {
       setRunningDisruption(false)
     }
@@ -593,15 +652,11 @@ export default function App() {
     horizon_hours: number
   }) => {
     setRunningBenchmark(true)
-    try {
-      const res = await api.runBenchmark(actor, params)
+    await runSimulation('scenario comparison', () => api.runBenchmark(actor, params), (res) => {
       setBenchmark(res)
       notify('Scenario comparison is ready.')
-    } catch (err) {
-      reportError(err)
-    } finally {
-      setRunningBenchmark(false)
-    }
+    })
+    setRunningBenchmark(false)
   }
 
   const handleDownloadBenchmarkCsv = async (benchmarkId: string) => {
@@ -621,27 +676,35 @@ export default function App() {
     }
   }
 
-  // A facility's team only gets its own row, so the names of other sites come from the last full list.
-  const allInstitutions =
-    networkRoster.length > 0 ? networkRoster.map((r) => institutions.find((i) => i.id === r.id) ?? r) : institutions
   const isAdmin = actor.role === 'NETWORK_ADMIN'
+  /** The API's stock totals also count batches that have already expired. Those cannot be used or moved. */
+  const inStock = (at?: number) =>
+    inventory
+      .filter((b) => b.hours_to_expiry > 0 && (at === undefined || b.institution_id === at))
+      .reduce((sum, b) => sum + b.quantity_total, 0)
+  // A facility's team only gets its own row, so the names of other sites come from the last full list.
+  const allInstitutions = (
+    networkRoster.length > 0 ? networkRoster.map((r) => institutions.find((i) => i.id === r.id) ?? r) : institutions
+  ).map((i) => (isAdmin || i.id === actor.institutionId ? { ...i, total_units: inStock(i.id) } : i))
   /** Until the new viewer's data has loaded, everything below still belongs to the previous one. */
   const ready = dashboard != null && loadedActor === actor
-  // A saved plan keeps the statuses it started with, so its transfers always come from the live list.
-  const inRun = (runId: string) => transfers.filter((t) => t.run_id === runId)
+  // A saved plan keeps the statuses it started with, so the live list has the last word on its transfers.
+  const withLiveStatus = (run: OptimizationRunPayload) => run.transfers.map((t) => transfers.find((l) => l.id === t.id && l.run_id === t.run_id) ?? t)
   const adminRun = browsedRun ?? latestRun
-  // The API keeps whole plans for the admin. A facility's plan is its own part of the newest one that
-  // involves it, then the transfers of earlier plans that are still to be sent or received.
-  const ownNewest = transfers.reduce<TransferItem | null>((newest, t) => (newest && newest.id > t.id ? newest : t), null)
-  const ownCurrent = ownNewest
-    ? [
-        // The API marks a proposal as expired when a newer plan replaces it.
-        ...inRun(ownNewest.run_id).filter((t) => t.status !== 'EXPIRED'),
-        ...transfers.filter((t) => t.run_id !== ownNewest.run_id && LIVE_TRANSFER.has(t.status)),
-      ]
-    : []
-  const ownRun: PlanView | null = ownNewest && ownCurrent.length > 0 ? { id: ownNewest.run_id, transfers: ownCurrent } : null
-  const plan: PlanView | null = isAdmin ? (adminRun ? { ...adminRun, transfers: inRun(adminRun.id) } : null) : ownRun
+  // The API keeps whole plans for the admin. A facility's plan is what it still has to approve, send or
+  // receive: its transfers in the newest plan that involves it, then those of earlier plans.
+  const ownLive = transfers.filter((t) => LIVE_TRANSFER.has(t.status))
+  // A transfer they have just rejected stays too, so that another one's buttons do not take its place.
+  const ownShown = transfers.filter((t) => ownLive.includes(t) || (t.id === decidedId && t.status !== 'EXPIRED'))
+  const ownNewest = ownShown.reduce<TransferItem | null>((newest, t) => (newest && newest.id > t.id ? newest : t), null)
+  const ownRun: PlanView | null = ownNewest && {
+    id: ownNewest.run_id,
+    transfers: [
+      ...ownShown.filter((t) => t.run_id === ownNewest.run_id),
+      ...ownShown.filter((t) => t.run_id !== ownNewest.run_id),
+    ],
+  }
+  const plan: PlanView | null = isAdmin ? (adminRun ? { ...adminRun, transfers: withLiveStatus(adminRun) } : null) : ownRun
   const planState = !isAdmin || adminRun !== undefined ? 'ready' : planFailed ? 'failed' : 'loading'
   const mapTransfers = plan ? plan.transfers : transfers
   const mapInstitutions = allInstitutions.filter(
@@ -652,25 +715,25 @@ export default function App() {
   // The health check only says which source is set up. A plan says which one it used.
   const planSource = isAdmin ? plan?.routing_source : undefined
   const travelTimes =
-    isAdmin && plan && plan.id === trafficRunId
+    isAdmin && plan && trafficRunIds.has(plan.id)
       ? 'Simulated heavy traffic'
       : (planSource ?? health?.routing_source) === 'google_live'
         ? 'Live travel times'
         : 'Estimated travel times'
   // The dashboard counts a closed site's stock as free to share. Its own row does not, and nor does the planner.
   const freeToShare = isAdmin ? undefined : institutions.find((i) => i.id === actor.institutionId)?.transferable_units
-  // The dashboard's figure also counts batches that have already expired. Those cannot be used or moved.
+  // The dashboard's figure counts expired batches as well.
   const expiringSoon = inventory
     .filter((b) => b.screening_status === 'CLEARED' && b.hours_to_expiry > 0 && b.hours_to_expiry <= 72)
     .reduce((sum, b) => sum + b.quantity_available, 0)
   const openRequests = requests.filter((r) => r.quantity_outstanding > 0).length
   const toApprove = transfers.filter((t) => t.status === 'RECOMMENDED').length
   const pipelineStats = {
-    stockUnits: dashboard?.total_units ?? 0,
+    stockUnits: inStock(),
     projectedGaps: risks ? risks.data.projected_shortages.length : null,
     horizonHours: risks?.hours ?? horizonHours,
     planResult: !isAdmin
-      ? `${plural(ownCurrent.length, 'transfer')} ${actor.role === 'HOSPITAL' ? 'for' : 'from'} you`
+      ? `${plural(ownLive.length, 'transfer')} ${actor.role === 'HOSPITAL' ? 'for' : 'from'} you`
       : plan?.totals
         ? `${plan.totals.fulfilled}/${plan.totals.requested} units matched`
         : { ready: 'Not run yet', loading: 'Loading…', failed: 'Not available' }[planState],
@@ -758,6 +821,7 @@ export default function App() {
               <OverviewView
                 dashboard={dashboard}
                 freeToShare={freeToShare}
+                inStock={inStock()}
                 expiringSoon={expiringSoon}
                 stock={unitsByGroup(inventory)}
                 pipeline={pipelineStats}
@@ -868,6 +932,7 @@ export default function App() {
                 result={twin}
                 running={runningTwin}
                 settings={networkSettings}
+                liveTravelTimes={health?.routing_source === 'google_live'}
                 onRun={handleRunTwin}
                 onUpdateSettings={handleUpdateSettings}
               />
@@ -878,7 +943,8 @@ export default function App() {
                 role={actor.role}
                 institutions={allInstitutions}
                 benchmark={benchmark}
-                disruption={disruption}
+                // Someone else may have made a newer plan since.
+                disruption={disruption && latestRun && latestRun.id !== disruption.after_run.id ? null : disruption}
                 runningBenchmark={runningBenchmark}
                 runningDisruption={runningDisruption}
                 onRunBenchmark={handleRunBenchmark}
