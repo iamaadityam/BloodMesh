@@ -9,10 +9,14 @@ import type {
   ComponentType,
   DashboardData,
   DisruptionResponse,
+  DonorAlert,
+  ForecastResponse,
   HealthResponse,
   InstitutionDetail,
   InstitutionSummary,
   InventoryBatch,
+  InventoryFeedResult,
+  NetworkSettings,
   LedgerResponse,
   OptimizationHistoryItem,
   OptimizationRunPayload,
@@ -21,6 +25,8 @@ import type {
   Settlement,
   Strategy,
   TransferItem,
+  TwinResponse,
+  TwinScenario,
   Urgency,
 } from '../types/api'
 
@@ -169,10 +175,7 @@ export const api = {
       is_sos: boolean
     },
   ) {
-    return request<BloodRequest | {
-      request: BloodRequest
-      run: OptimizationRunPayload | Pick<OptimizationRunPayload, 'id' | 'transfers'>
-    }>(
+    return request<BloodRequest | { request: BloodRequest; run: OptimizationRunPayload }>(
       '/api/requests',
       actor,
       {
@@ -311,5 +314,57 @@ export const api = {
       throw new ApiError(res.status, 'csv_download_failed', `Failed to download CSV (${res.status})`)
     }
     return res.text()
+  },
+
+  donorAlerts(actor: ActorContext, status = 'OPEN') {
+    return request<DonorAlert[]>(`/api/donor-alerts?status=${encodeURIComponent(status)}`, actor)
+  },
+
+  updateDonorAlert(actor: ActorContext, alertId: number, status: 'RESOLVED' | 'CANCELLED') {
+    return request<DonorAlert>(`/api/donor-alerts/${alertId}/status`, actor, {
+      method: 'POST',
+      body: JSON.stringify({ status }),
+    })
+  },
+
+  networkSettings(actor: ActorContext) {
+    return request<NetworkSettings>('/api/network/settings', actor)
+  },
+
+  updateNetworkSettings(actor: ActorContext, payload: Partial<Omit<NetworkSettings, 'storage_backend'>>) {
+    return request<NetworkSettings>('/api/network/settings', actor, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  forecast(
+    actor: ActorContext,
+    params: { component: ComponentType; blood_group: BloodGroup; institution_id?: number | null; horizon_days?: number },
+  ) {
+    const qs = new URLSearchParams({
+      component: params.component,
+      blood_group: params.blood_group,
+      horizon_days: String(params.horizon_days ?? 7),
+    })
+    if (params.institution_id != null) qs.set('institution_id', String(params.institution_id))
+    return request<ForecastResponse>(`/api/forecast?${qs.toString()}`, actor)
+  },
+
+  runTwin(
+    actor: ActorContext,
+    payload: { scenario: TwinScenario; seeds: number; horizon_hours: number; replan_hours: number; compat_mode: CompatMode },
+  ) {
+    return request<TwinResponse>('/api/simulation/twin', actor, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  inventoryFeed(actor: ActorContext, payload: { institution_id: number; csv: string }) {
+    return request<InventoryFeedResult>('/api/connectors/inventory-feed', actor, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
   },
 }
