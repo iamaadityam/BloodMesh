@@ -1,145 +1,229 @@
+"""Firestore document models.
+
+Each class maps to one Firestore collection. Documents are keyed by ``str(id)``; integer ids
+are allocated from a per-collection counter so the REST contract keeps numeric ids.
+Datetimes are naive UTC in Python and stored as Firestore timestamps.
+"""
+
+from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy.types import JSON
 
-from backend.app.db import Base
+def _utcnow() -> datetime:
+    return datetime.utcnow()
 
 
-class Institution(Base):
-    __tablename__ = "institutions"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(120), unique=True)
-    type: Mapped[str] = mapped_column(String(20))
-    lat: Mapped[float] = mapped_column(Float)
-    lng: Mapped[float] = mapped_column(Float)
-    operating_status: Mapped[str] = mapped_column(String(20), default="OPERATIONAL")
-    licence_valid: Mapped[bool] = mapped_column(Boolean, default=True)
-    transport_available: Mapped[bool] = mapped_column(Boolean, default=True)
+@dataclass
+class Institution:
+    __collection__ = "institutions"
+    id: int | None = None
+    name: str = ""
+    type: str = "HOSPITAL"
+    lat: float = 0.0
+    lng: float = 0.0
+    operating_status: str = "OPERATIONAL"
+    licence_valid: bool = True
+    transport_available: bool = True
 
 
-class InventoryBatch(Base):
-    __tablename__ = "inventory_batches"
-    __table_args__ = (
-        CheckConstraint(
-            "quantity_total >= 0 AND quantity_available >= 0 AND quantity_reserved >= 0"
-        ),
-        CheckConstraint("quantity_available + quantity_reserved <= quantity_total"),
-    )
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    institution_id: Mapped[int] = mapped_column(ForeignKey("institutions.id"), index=True)
-    component: Mapped[str] = mapped_column(String(20), index=True)
-    blood_group: Mapped[str] = mapped_column(String(3), index=True)
-    phenotype_tags: Mapped[list[str]] = mapped_column(JSON, default=list)
-    quantity_total: Mapped[int] = mapped_column(Integer)
-    quantity_available: Mapped[int] = mapped_column(Integer)
-    quantity_reserved: Mapped[int] = mapped_column(Integer, default=0)
-    collected_at: Mapped[datetime] = mapped_column(DateTime)
-    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
-    screening_status: Mapped[str] = mapped_column(String(20), default="CLEARED")
-    source_batch_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+@dataclass
+class InventoryBatch:
+    __collection__ = "inventory_batches"
+    id: int | None = None
+    institution_id: int = 0
+    component: str = "RBC"
+    blood_group: str = "O+"
+    phenotype_tags: list[str] = field(default_factory=list)
+    quantity_total: int = 0
+    quantity_available: int = 0
+    quantity_reserved: int = 0
+    collected_at: datetime = field(default_factory=_utcnow)
+    expires_at: datetime = field(default_factory=_utcnow)
+    screening_status: str = "CLEARED"
+    source_batch_id: int | None = None
+    external_ref: str | None = None  # id from an institution's own inventory system (feeds)
+
+    def validate(self) -> None:
+        if min(self.quantity_total, self.quantity_available, self.quantity_reserved) < 0:
+            raise ValueError("batch quantities must be non-negative")
+        if self.quantity_available + self.quantity_reserved > self.quantity_total:
+            raise ValueError("available plus reserved cannot exceed total")
 
 
-class ReservePolicy(Base):
-    __tablename__ = "reserve_policies"
-    __table_args__ = (CheckConstraint("minimum_reserve >= 0 AND safety_buffer >= 0"),)
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    institution_id: Mapped[int] = mapped_column(ForeignKey("institutions.id"), index=True)
-    component: Mapped[str] = mapped_column(String(20))
-    blood_group: Mapped[str] = mapped_column(String(3))
-    minimum_reserve: Mapped[int] = mapped_column(Integer, default=0)
-    safety_buffer: Mapped[int] = mapped_column(Integer, default=0)
+@dataclass
+class ReservePolicy:
+    __collection__ = "reserve_policies"
+    id: int | None = None
+    institution_id: int = 0
+    component: str = "RBC"
+    blood_group: str = "O+"
+    minimum_reserve: int = 0
+    safety_buffer: int = 0
+
+    def validate(self) -> None:
+        if self.minimum_reserve < 0 or self.safety_buffer < 0:
+            raise ValueError("reserve values must be non-negative")
 
 
-class BloodRequest(Base):
-    __tablename__ = "requests"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    institution_id: Mapped[int] = mapped_column(ForeignKey("institutions.id"), index=True)
-    component: Mapped[str] = mapped_column(String(20), index=True)
-    blood_group: Mapped[str] = mapped_column(String(3), index=True)
-    required_phenotype_tags: Mapped[list[str]] = mapped_column(JSON, default=list)
-    quantity_requested: Mapped[int] = mapped_column(Integer)
-    quantity_fulfilled: Mapped[int] = mapped_column(Integer, default=0)
-    urgency: Mapped[str] = mapped_column(String(20), index=True)
-    required_by: Mapped[datetime] = mapped_column(DateTime, index=True)
-    status: Mapped[str] = mapped_column(String(20), default="OPEN", index=True)
-    is_sos: Mapped[bool] = mapped_column(Boolean, default=False)
+@dataclass
+class BloodRequest:
+    __collection__ = "requests"
+    id: int | None = None
+    institution_id: int = 0
+    component: str = "RBC"
+    blood_group: str = "O+"
+    required_phenotype_tags: list[str] = field(default_factory=list)
+    quantity_requested: int = 0
+    quantity_fulfilled: int = 0
+    urgency: str = "ROUTINE"
+    required_by: datetime = field(default_factory=_utcnow)
+    status: str = "OPEN"
+    is_sos: bool = False
+    created_at: datetime = field(default_factory=_utcnow)
 
 
-class OptimizationRun(Base):
-    __tablename__ = "optimization_runs"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    strategy: Mapped[str] = mapped_column(String(20))
-    compat_mode: Mapped[str] = mapped_column(String(20))
-    solver_status: Mapped[str] = mapped_column(String(20))
-    runtime_ms: Mapped[float] = mapped_column(Float)
-    input_snapshot_version: Mapped[int] = mapped_column(Integer)
-    routing_source: Mapped[str] = mapped_column(String(30))
-    payload: Mapped[dict] = mapped_column(JSON)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+@dataclass
+class OptimizationRun:
+    __collection__ = "optimization_runs"
+    __json_fields__ = ("payload",)
+    id: str | None = None
+    strategy: str = "BLOODMESH"
+    compat_mode: str = "STRICT"
+    solver_status: str = "UNKNOWN"
+    runtime_ms: float = 0.0
+    input_snapshot_version: int = 0
+    routing_source: str = "demo_estimate"
+    payload: dict = field(default_factory=dict)
+    created_at: datetime = field(default_factory=_utcnow)
 
 
-class Transfer(Base):
-    __tablename__ = "transfers"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    run_id: Mapped[str] = mapped_column(ForeignKey("optimization_runs.id"), index=True)
-    status: Mapped[str] = mapped_column(String(20), index=True)
-    source_id: Mapped[int] = mapped_column(ForeignKey("institutions.id"), index=True)
-    destination_id: Mapped[int] = mapped_column(ForeignKey("institutions.id"), index=True)
-    component: Mapped[str] = mapped_column(String(20))
-    blood_group: Mapped[str] = mapped_column(String(3))
-    quantity: Mapped[int] = mapped_column(Integer)
-    batch_ids: Mapped[list[int]] = mapped_column(JSON)
-    request_ids: Mapped[list[int]] = mapped_column(JSON)
-    allocation: Mapped[list[dict]] = mapped_column(JSON, default=list)
-    distance_km: Mapped[float] = mapped_column(Float)
-    eta_minutes: Mapped[int] = mapped_column(Integer)
-    planned_dispatch_at: Mapped[datetime] = mapped_column(DateTime)
-    expected_arrival_at: Mapped[datetime] = mapped_column(DateTime)
-    expiry_margin_hours: Mapped[float] = mapped_column(Float)
-    transport_cost_inr: Mapped[float] = mapped_column(Float, default=0)
-    processing_fee_inr: Mapped[float] = mapped_column(Float, default=0)
-    settlement: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    substitution: Mapped[bool] = mapped_column(Boolean, default=False)
-    requires_clinical_approval: Mapped[bool] = mapped_column(Boolean, default=False)
-    explanation: Mapped[str] = mapped_column(Text)
-    checks: Mapped[list[dict]] = mapped_column(JSON)
-    alternatives_rejected: Mapped[list[dict]] = mapped_column(JSON)
-    version: Mapped[int] = mapped_column(Integer, default=1)
-    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+@dataclass
+class Transfer:
+    __collection__ = "transfers"
+    id: int | None = None
+    run_id: str = ""
+    status: str = "RECOMMENDED"
+    source_id: int = 0
+    destination_id: int = 0
+    component: str = "RBC"
+    blood_group: str = "O+"
+    quantity: int = 0
+    batch_ids: list[int] = field(default_factory=list)
+    request_ids: list[int] = field(default_factory=list)
+    allocation: list[dict] = field(default_factory=list)
+    distance_km: float = 0.0
+    eta_minutes: int = 0
+    planned_dispatch_at: datetime = field(default_factory=_utcnow)
+    expected_arrival_at: datetime = field(default_factory=_utcnow)
+    expiry_margin_hours: float = 0.0
+    transport_cost_inr: float = 0.0
+    processing_fee_inr: float = 0.0
+    settlement: str | None = None
+    substitution: bool = False
+    requires_clinical_approval: bool = False
+    explanation: str = ""
+    checks: list[dict] = field(default_factory=list)
+    alternatives_rejected: list[dict] = field(default_factory=list)
+    version: int = 1
+    dispatched_at: datetime | None = None
+    received_at: datetime | None = None
 
 
-class LedgerEntry(Base):
-    __tablename__ = "ledger_entries"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    transfer_id: Mapped[int] = mapped_column(ForeignKey("transfers.id"), unique=True)
-    from_id: Mapped[int] = mapped_column(Integer)
-    to_id: Mapped[int] = mapped_column(Integer)
-    component: Mapped[str] = mapped_column(String(20))
-    units_owed_to_from: Mapped[int] = mapped_column(Integer, default=0)
-    fees_inr: Mapped[int] = mapped_column(Integer, default=0)
-    settlement: Mapped[str] = mapped_column(String(10))
+@dataclass
+class LedgerEntry:
+    __collection__ = "ledger_entries"
+    id: int | None = None
+    transfer_id: int = 0
+    from_id: int = 0
+    to_id: int = 0
+    component: str = "RBC"
+    units_owed_to_from: int = 0
+    fees_inr: int = 0
+    settlement: str = "FEE"
 
 
-class AuditLog(Base):
-    __tablename__ = "audit_logs"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    actor_role: Mapped[str] = mapped_column(String(30))
-    institution_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    action: Mapped[str] = mapped_column(String(60))
-    entity_type: Mapped[str] = mapped_column(String(40), index=True)
-    entity_id: Mapped[str] = mapped_column(String(80), index=True)
-    timestamp: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    metadata_json: Mapped[dict] = mapped_column("metadata", JSON, default=dict)
+@dataclass
+class AuditLog:
+    __collection__ = "audit_logs"
+    __json_fields__ = ("metadata_json",)
+    id: int | None = None
+    actor_role: str = ""
+    institution_id: int | None = None
+    action: str = ""
+    entity_type: str = ""
+    entity_id: str = ""
+    timestamp: datetime = field(default_factory=_utcnow)
+    metadata_json: dict = field(default_factory=dict)
 
 
-class Consumption(Base):
-    __tablename__ = "consumption_history"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    institution_id: Mapped[int] = mapped_column(Integer, index=True)
-    component: Mapped[str] = mapped_column(String(20))
-    blood_group: Mapped[str] = mapped_column(String(3))
-    day: Mapped[datetime] = mapped_column(DateTime, index=True)
-    units: Mapped[int] = mapped_column(Integer)
+@dataclass
+class ConsumptionSeries:
+    """Daily units issued for one institution/component/group, oldest first.
+
+    One document per series (not per day) keeps the demo network at ~240 documents.
+    """
+
+    __collection__ = "consumption_series"
+    id: str | None = None
+    institution_id: int = 0
+    component: str = "RBC"
+    blood_group: str = "O+"
+    start_day: datetime = field(default_factory=_utcnow)
+    units: list[int] = field(default_factory=list)
+
+
+@dataclass
+class DonorAlert:
+    """Targeted donor call-out raised when network stock cannot cover a shortage."""
+
+    __collection__ = "donor_alerts"
+    __json_fields__ = ("details",)
+    id: int | None = None
+    institution_id: int = 0
+    component: str = "RBC"
+    blood_group: str = "O+"
+    eligible_donor_groups: list[str] = field(default_factory=list)
+    units_needed: int = 0
+    urgency: str = "URGENT"
+    reason: str = ""
+    status: str = "OPEN"
+    run_id: str | None = None
+    request_id: int | None = None
+    created_at: datetime = field(default_factory=_utcnow)
+    details: dict = field(default_factory=dict)
+
+
+@dataclass
+class NetworkSettings:
+    """Shared demo network conditions (route blocks, traffic) so every API instance agrees."""
+
+    __collection__ = "network_settings"
+    id: str | None = "current"
+    blocked_routes: list[str] = field(default_factory=list)
+    traffic_multiplier: float = 1.0
+    shadow_mode: bool = False
+
+
+@dataclass
+class BenchmarkResult:
+    __collection__ = "benchmarks"
+    __json_fields__ = ("result",)
+    id: str | None = None
+    created_at: datetime = field(default_factory=_utcnow)
+    result: dict = field(default_factory=dict)
+
+
+ALL_MODELS = (
+    Institution,
+    InventoryBatch,
+    ReservePolicy,
+    BloodRequest,
+    OptimizationRun,
+    Transfer,
+    LedgerEntry,
+    AuditLog,
+    ConsumptionSeries,
+    DonorAlert,
+    NetworkSettings,
+    BenchmarkResult,
+)

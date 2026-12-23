@@ -17,3 +17,10 @@ dist/
 *.log
 *.sqlite*
 
+
+# Keys and machine files
+*service-account*.json
+*firebase-adminsdk*.json
+*.egg-info/
+.DS_Store
+.vite/

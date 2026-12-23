@@ -1,7 +1,5 @@
 from datetime import datetime, timedelta
 
-from sqlalchemy import text
-
 from backend.app.compatibility import group_compatible
 from backend.app.config import COMPONENT_CONFIG
 from backend.app.enums import BloodGroup, CompatMode, Component
@@ -67,7 +65,9 @@ def transfer_json(t):
 
 def _active_reserved(db, request_id, exclude=None):
     total = 0
-    for t in db.query(Transfer).filter(Transfer.status.in_(["APPROVED", "DISPATCHED"])).all():
+    for t in db.all(Transfer):
+        if t.status not in ("APPROVED", "DISPATCHED"):
+            continue
         if exclude is not None and t.id == exclude:
             continue
         total += sum(a["quantity"] for a in (t.allocation or []) if a["request_id"] == request_id)
@@ -84,15 +84,7 @@ def _guard(db, t, role, institution_id):
     raise WorkflowError(403, "forbidden", "This demo role cannot perform this transfer action")
 
 
-def lock_workflow(db):
-    if db.get_bind().dialect.name == "sqlite":
-        db.execute(text("BEGIN IMMEDIATE"))
-    elif db.get_bind().dialect.name == "postgresql":
-        db.execute(text("SELECT pg_advisory_xact_lock(817351)"))
-
-
 def approve(db, transfer_id, settlement, role, institution_id):
-    lock_workflow(db)
     t = db.get(Transfer, transfer_id)
     if not t:
         raise WorkflowError(404, "not_found", "Transfer not found")
@@ -127,11 +119,9 @@ def approve(db, transfer_id, settlement, role, institution_id):
     if not allocations:
         raise WorkflowError(409, "stale_recommendation", "Transfer has no allocation detail")
     by_source = {}
-    by_batch = {}
     for a in allocations:
         b = db.get(InventoryBatch, a["batch_id"])
         r = db.get(BloodRequest, a["request_id"])
-        by_batch[a["batch_id"]] = by_batch.get(a["batch_id"], 0) + a["quantity"]
         if (
             not b
             or not r
@@ -139,8 +129,7 @@ def approve(db, transfer_id, settlement, role, institution_id):
             or b.institution_id != t.source_id
             or b.screening_status != "CLEARED"
             or b.expires_at <= now
-            or b.quantity_available < by_batch[b.id]
-            or r.institution_id != t.destination_id
+            or b.quantity_available < a["quantity"]
         ):
             raise WorkflowError(
                 409, "stale_recommendation", "Batch stock, expiry, or screening changed"
@@ -180,8 +169,8 @@ def approve(db, transfer_id, settlement, role, institution_id):
         available = sum(
             b.quantity_available
             for b in db.query(InventoryBatch)
-            .filter_by(institution_id=iid, component=comp, blood_group=group, screening_status="CLEARED")
-            .filter(InventoryBatch.expires_at > now).all()
+            .filter_by(institution_id=iid, component=comp, blood_group=group)
+            .all()
         )
         policy = (
             db.query(ReservePolicy)
@@ -222,7 +211,6 @@ def approve(db, transfer_id, settlement, role, institution_id):
 
 
 def finish(db, transfer_id, operation, checklist, role, institution_id):
-    lock_workflow(db)
     t = db.get(Transfer, transfer_id)
     if not t:
         raise WorkflowError(404, "not_found", "Transfer not found")
@@ -253,16 +241,6 @@ def finish(db, transfer_id, operation, checklist, role, institution_id):
             b = db.get(InventoryBatch, a["batch_id"])
             if not b or b.quantity_reserved < a["quantity"] or b.quantity_total < a["quantity"]:
                 raise WorkflowError(409, "stale_recommendation", "Reserved batch has changed")
-            r = db.get(BloodRequest, a["request_id"])
-            arrival = datetime.utcnow() + timedelta(minutes=t.eta_minutes)
-            cfg = COMPONENT_CONFIG[Component(b.component)]
-            if (b.screening_status != "CLEARED" or not r or arrival > r.required_by
-                    or b.expires_at < arrival + timedelta(hours=cfg.receiving_buffer_hours)):
-                raise WorkflowError(409, "stale_recommendation", "Eligibility or timing changed. Cancel and re-plan.")
-            for site in (t.source_id, t.destination_id):
-                inst = db.get(Institution, site)
-                if not inst or inst.operating_status != "OPERATIONAL" or not inst.licence_valid or not inst.transport_available:
-                    raise WorkflowError(409, "stale_recommendation", "Facility unavailable")
             b.quantity_reserved -= a["quantity"]
             b.quantity_total -= a["quantity"]
         t.status = "DISPATCHED"
@@ -318,7 +296,6 @@ def finish(db, transfer_id, operation, checklist, role, institution_id):
 
 
 def stop(db, transfer_id, operation, reason, role, institution_id):
-    lock_workflow(db)
     t = db.get(Transfer, transfer_id)
     if not t:
         raise WorkflowError(404, "not_found", "Transfer not found")

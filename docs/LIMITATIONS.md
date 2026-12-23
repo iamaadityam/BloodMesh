@@ -9,7 +9,9 @@
 - Plasma and cryo are present in the component schema/config only; they are not seeded or demonstrated.
 - Routing is a deterministic estimate unless explicitly configured with a Google Routes API key. No live routing was exercised here.
 - There is no multi-stop routing, cold-chain telemetry, or electronic crossmatch.
-- The benchmark currently applies seeded scenario changes to copied state and compares optimizer plans; the full 1-hour event loop, transfer-arrival queue, consumption sequence, and replenishment stream remain incomplete.
+- The single-shot benchmark compares one plan per scenario. The digital twin adds the hour-stepped loop (demand, arrivals, collections, expiry, replanning), but its demand is Poisson at forecast rates, donor supply is a simple daily stream, and transport capacity is unlimited.
+- Min-cost flow has linear costs: it cannot charge a fixed cost per shipment, so it may split an order across several banks. CP-SAT (BLOODMESH strategy) does model shipment-open costs, at higher runtime.
 - The comparison does not model all operational events, clinical compatibility decisions, real consumption seasonality, or external blood-bank processes.
 - Dengue-related platelet surges are a roadmap item.
-- SQLite serializes approval writes for this local demo; production concurrency, identity, privacy, regulatory, disaster-recovery, and deployment design remain to be built.
+- Firestore transactions with per-document revisions serialise conflicting approvals (the loser gets HTTP 409). Whole-collection reads are cached for a couple of seconds per process, so a second backend instance can briefly see stale lists; writes are still revision-checked. Identity, privacy, regulatory, disaster-recovery and deployment design remain to be built.
+- Firestore read costs scale with collection size because the backend reads whole collections; this suits the demo network, not a national one.

@@ -1,6 +1,6 @@
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
@@ -8,11 +8,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import desc
-from sqlalchemy.orm import Session
 
 from backend.app.config import COMPONENT_CONFIG, TRANSPORT_COST_PER_KM_INR
-from backend.app.db import SessionLocal, init_db
 from backend.app.enums import (
     BloodGroup,
     CompatMode,
@@ -22,12 +19,17 @@ from backend.app.enums import (
     Strategy,
     TransferStatus,
 )
+from backend.app.forecasting.service import forecast_series
 from backend.app.models.entities import (
     AuditLog,
+    BenchmarkResult,
     BloodRequest,
+    ConsumptionSeries,
+    DonorAlert,
     Institution,
     InventoryBatch,
     LedgerEntry,
+    NetworkSettings,
     OptimizationRun,
     ReservePolicy,
     Transfer,
@@ -36,9 +38,18 @@ from backend.app.optimization.feasibility import check_candidate
 from backend.app.optimization.solver import optimize
 from backend.app.routing.provider import selected_provider
 from backend.app.seed import reset as reset_seed
+from backend.app.services.recommendations import (
+    GLOBAL_STRATEGIES,
+    allocation_breakdown,
+    donor_alert_json,
+    raise_donor_alerts,
+)
 from backend.app.services.state import build_state
 from backend.app.services.workflow import WorkflowError, approve, audit, finish, stop, transfer_json
 from backend.app.simulation.benchmark import csv_text, run_benchmark
+from backend.app.simulation.twin import SCENARIOS as TWIN_SCENARIOS
+from backend.app.simulation.twin import run_twin
+from backend.app.store import ConflictError, Session, SessionLocal, get_store
 
 app = FastAPI(
     title="BloodMesh Backend",
@@ -55,9 +66,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.state.blocked_routes = {(1, 15), (2, 14), (3, 13)}
-app.state.traffic_multiplier = 1.0
-app.state.benchmarks = {}
 
 
 class ResetBody(BaseModel):
@@ -150,11 +158,11 @@ def get_db():
 
 
 def naive(dt):
-    return dt.astimezone(UTC).replace(tzinfo=None) if dt and dt.tzinfo else dt
+    return dt.replace(tzinfo=None) if dt and dt.tzinfo else dt
 
 
 def role_guard(role, actor_id, target_id, allowed=("NETWORK_ADMIN",)):
-    if role == "NETWORK_ADMIN" and role in allowed:
+    if role == "NETWORK_ADMIN" and "NETWORK_ADMIN" in allowed:
         return
     if role == "BLOOD_BANK" and "BLOOD_BANK" in allowed and actor_id == target_id:
         return
@@ -189,6 +197,7 @@ def batch_out(b, now=None):
         "expires_at": b.expires_at.isoformat(),
         "hours_to_expiry": round(hrs, 2),
         "at_risk": hrs <= 72,
+        "external_ref": b.external_ref,
     }
 
 
@@ -212,9 +221,17 @@ def request_out(r, active=0):
 
 def active_reserved(db, rid):
     qty = 0
-    for t in db.query(Transfer).filter(Transfer.status.in_(["APPROVED", "DISPATCHED"])).all():
+    for t in db.all(Transfer):
+        if t.status not in ("APPROVED", "DISPATCHED"):
+            continue
         qty += sum(a["quantity"] for a in (t.allocation or []) if a["request_id"] == rid)
     return qty
+
+
+def completed_runs(db):
+    """Persisted runs with a full payload, newest first."""
+    runs = [r for r in db.all(OptimizationRun) if r.payload.get("id")]
+    return sorted(runs, key=lambda r: (r.created_at, r.id), reverse=True)
 
 
 def transferable_units(state, institution_id):
@@ -225,12 +242,27 @@ def transferable_units(state, institution_id):
     )
 
 
-def provider_now():
-    return selected_provider(app.state.blocked_routes, app.state.traffic_multiplier)
+def network_conditions(db):
+    """Route blocks and traffic multiplier shared by all API instances (Firestore doc)."""
+    row = db.get(NetworkSettings, "current")
+    if not row:
+        return set(), 1.0
+    blocked = set()
+    for item in row.blocked_routes:
+        a, _, b = item.partition("-")
+        if a.isdigit() and b.isdigit():
+            blocked.add((int(a), int(b)))
+    return blocked, row.traffic_multiplier
+
+
+def provider_now(db):
+    blocked, traffic = network_conditions(db)
+    return selected_provider(blocked, traffic)
 
 
 def current_state(db):
-    return build_state(db, provider_now(), app.state.blocked_routes, app.state.traffic_multiplier)
+    blocked, traffic = network_conditions(db)
+    return build_state(db, selected_provider(blocked, traffic), blocked, traffic)
 
 
 def snapshot_version(state):
@@ -244,8 +276,8 @@ def snapshot_version(state):
 
 def create_run(db, body, state=None, actor_role="NETWORK_ADMIN", actor_id=None):
     state = state or current_state(db)
-    # A new plan replaces only unsigned suggestions. Commitments survive re-planning.
-    db.query(Transfer).filter_by(status="RECOMMENDED").update({"status": "CANCELLED"})
+    settings = db.get(NetworkSettings, "current")
+    shadow = bool(settings and settings.shadow_mode)
     result = optimize(state, body.strategy, body.compat_mode, body.time_budget_s)
     grouped = {}
     batch_map = {b["id"]: b for b in state["batches"]}
@@ -275,10 +307,23 @@ def create_run(db, body, state=None, actor_role="NETWORK_ADMIN", actor_id=None):
     )
     db.add(run)
     db.flush()
+    # The newest plan replaces earlier unapproved recommendations, so the review queue holds
+    # one actionable set. Approved/dispatched transfers are untouched.
+    superseded = [t for t in db.all(Transfer) if t.status == TransferStatus.RECOMMENDED.value]
+    for t in superseded:
+        t.status = TransferStatus.EXPIRED.value
+        t.version += 1
+    if superseded:
+        audit(
+            db,
+            actor_role,
+            actor_id,
+            "RECOMMENDATIONS_SUPERSEDED",
+            "optimization_run",
+            run_id,
+            {"count": len(superseded), "transfer_ids": [t.id for t in superseded]},
+        )
     transfers = []
-    allocated = defaultdict(int)
-    for (sid, _, component, bg), items in grouped.items():
-        allocated[sid, component, bg] += sum(x["quantity"] for x in items)
     for (source_id, dest_id, comp, group), allocation in sorted(grouped.items()):
         source = state["institutions"][source_id]
         destination = state["institutions"][dest_id]
@@ -303,7 +348,7 @@ def create_run(db, body, state=None, actor_role="NETWORK_ADMIN", actor_id=None):
         for rid in request_ids:
             req = request_map[rid]
             for b in state["batches"]:
-                if b["institution_id"] in (source_id, dest_id) or b["component"] != req["component"]:
+                if b["institution_id"] == source_id or b["component"] != req["component"]:
                     continue
                 if b["id"] in batch_ids:
                     continue
@@ -314,14 +359,10 @@ def create_run(db, body, state=None, actor_role="NETWORK_ADMIN", actor_id=None):
                     else "Eligible candidate not selected by the strategy"
                 )
                 alternatives[b["institution_id"]] = reason
-        earliest = min(batch_map[i]["expires_at"] for i in batch_ids)
-        selection = ("Compatible fallback" if any(request_map[i]["blood_group"] != group for i in request_ids)
-                     else "FEFO priority" if min(margins) <= 72 else "Exact match")
         explanation = (
-            f"{selection}. Earliest expiry {earliest:%d %b %Y %H:%M} UTC. "
             f"Selected {source['name']} for {destination['name']}: {qty} eligible unit(s), "
             f"estimated ETA {route['eta_minutes']} min; source stock after this plan remains "
-            f"{max(0, state['stock'].get((source_id, comp, group), 0) - allocated[source_id, comp, group])}; deadline margin "
+            f"{max(0, state['stock'].get((source_id, comp, group), 0) - qty)}; deadline margin "
             f"{max(0, min(deadline_margins, default=0)):.0f} min; expiry margin "
             f"{max(0, min(margins, default=0)):.1f} h."
         )
@@ -349,7 +390,11 @@ def create_run(db, body, state=None, actor_role="NETWORK_ADMIN", actor_id=None):
                 != request_map[a["request_id"]]["blood_group"]
                 for a in allocation
             ),
-            requires_clinical_approval=True,
+            requires_clinical_approval=any(
+                batch_map[a["batch_id"]]["blood_group"]
+                != request_map[a["request_id"]]["blood_group"]
+                for a in allocation
+            ),
             explanation=explanation,
             checks=list(unique_checks.values()),
             alternatives_rejected=[
@@ -373,7 +418,6 @@ def create_run(db, body, state=None, actor_role="NETWORK_ADMIN", actor_id=None):
     fulfilled = sum(x["quantity"] for x in result["plan"])
     payload = {
         "id": run_id,
-        "engine": result["engine"],
         "strategy": body.strategy.value,
         "compat_mode": body.compat_mode.value,
         "solver_status": result["solver_status"],
@@ -388,7 +432,24 @@ def create_run(db, body, state=None, actor_role="NETWORK_ADMIN", actor_id=None):
         },
         "transfers": [transfer_json(t) for t in transfers],
         "unmet": result["unmet"],
+        "diagnostics": result.get("diagnostics", {}),
+        "allocation_breakdown": allocation_breakdown(
+            [
+                x
+                for x in result["plan"]
+                if batch_map[x["batch_id"]]["institution_id"]
+                != request_map[x["request_id"]]["institution_id"]
+            ],
+            state,
+        ),
+        "shadow_mode": shadow,
+        "donor_alerts": [],
     }
+    if body.strategy.value in GLOBAL_STRATEGIES:
+        db.flush()
+        alerts = raise_donor_alerts(db, run_id, result["unmet"], state, body.compat_mode)
+        db.flush()
+        payload["donor_alerts"] = [donor_alert_json(a) for a in alerts]
     run.payload = payload
     audit(
         db,
@@ -404,10 +465,9 @@ def create_run(db, body, state=None, actor_role="NETWORK_ADMIN", actor_id=None):
 
 @app.on_event("startup")
 def startup():
-    init_db()
     db = SessionLocal()
     try:
-        if db.query(Institution).count() == 0:
+        if db.count(Institution) == 0:
             reset_seed(42)
     finally:
         db.close()
@@ -418,6 +478,20 @@ async def workflow_error_handler(_request, exc):
     return JSONResponse(
         status_code=exc.status,
         content={"error": {"code": exc.code, "message": exc.message, "details": None}},
+    )
+
+
+@app.exception_handler(ConflictError)
+async def conflict_error_handler(_request, exc):
+    return JSONResponse(
+        status_code=409,
+        content={
+            "error": {
+                "code": "concurrent_update",
+                "message": "The record changed while this action was processed; refresh and retry",
+                "details": str(exc),
+            }
+        },
     )
 
 
@@ -503,6 +577,8 @@ async def demo_auth_and_synthetic_label(request, call_next):
             )
             or path.startswith("/api/optimization/")
             or path.startswith("/api/benchmark/")
+            or path.startswith("/api/simulation/")
+            or (path == "/api/network/settings" and request.method != "GET")
         )
         if admin_only and role != "NETWORK_ADMIN":
             response = JSONResponse(
@@ -530,15 +606,13 @@ def health(
     actor_id: int = Header(alias="X-Institution-Id"),
 ):
     validate_actor(db, role, actor_id)
-    p = provider_now()
+    p = provider_now(db)
     return {"status": "ok", "routing_source": p.routing_source, "demo_mode": True}
 
 
 @app.post("/api/demo/reset")
 def demo_reset(body: ResetBody, db: Session = Depends(get_db)):
     count = reset_seed(body.seed)
-    app.state.blocked_routes = {(1, 15), (2, 14), (3, 13)}
-    app.state.traffic_multiplier = 1.0
     audit(db, "NETWORK_ADMIN", None, "DEMO_RESET", "demo", body.seed, {"seed": body.seed})
     db.commit()
     return count
@@ -552,17 +626,15 @@ def dashboard(
 ):
     validate_actor(db, role, actor_id)
     now = datetime.utcnow()
-    state = build_state(db)
+    state = current_state(db)
     q = db.query(InventoryBatch)
     if role != "NETWORK_ADMIN":
         q = q.filter_by(institution_id=actor_id)
     batches = q.all()
-    total = sum(b.quantity_available + b.quantity_reserved for b in batches if b.expires_at > now and b.screening_status == "CLEARED")
+    total = sum(b.quantity_total for b in batches)
     near = 0
     by = defaultdict(int)
     for b in batches:
-        if b.expires_at <= now or b.screening_status != "CLEARED":
-            continue
         by[(b.blood_group, b.component)] += b.quantity_available
         if b.expires_at <= now + timedelta(hours=72) and b.screening_status == "CLEARED":
             near += b.quantity_available
@@ -582,12 +654,13 @@ def dashboard(
     ]
     unmet = sum(r["quantity_outstanding"] for r in scoped_requests)
     critical = sum(1 for r in scoped_requests if r["urgency"] == "CRITICAL")
-    pt = db.query(Transfer).filter(Transfer.status.in_(["RECOMMENDED", "APPROVED"]))
-    if role == "BLOOD_BANK":
-        pt = pt.filter(Transfer.source_id == actor_id)
-    if role == "HOSPITAL":
-        pt = pt.filter(Transfer.destination_id == actor_id)
-    pending = pt.count()
+    pending = sum(
+        1
+        for t in db.all(Transfer)
+        if t.status in ("RECOMMENDED", "APPROVED")
+        and (role != "BLOOD_BANK" or t.source_id == actor_id)
+        and (role != "HOSPITAL" or t.destination_id == actor_id)
+    )
     alerts = []
     if critical:
         alerts.append(
@@ -627,16 +700,15 @@ def institutions(
     actor_id: int = Header(alias="X-Institution-Id"),
 ):
     validate_actor(db, role, actor_id)
-    state = build_state(db)
+    state = current_state(db)
     out = []
     iq = db.query(Institution)
     if role != "NETWORK_ADMIN":
         iq = iq.filter_by(id=actor_id)
-    for i in iq.order_by(Institution.id).all():
+    for i in iq.all():
         stock = sum(
             b.quantity_available
             for b in db.query(InventoryBatch).filter_by(institution_id=i.id).all()
-            if b.screening_status == "CLEARED" and b.expires_at > state["now"]
         )
         transferable = (
             transferable_units(state, i.id)
@@ -648,7 +720,7 @@ def institutions(
         )
         if i.operating_status != "OPERATIONAL" or not i.licence_valid:
             summary = "UNAVAILABLE"
-        elif demand > 0:
+        elif demand > transferable:
             summary = "SHORTAGE"
         elif transferable > demand + 4:
             summary = "SURPLUS"
@@ -743,7 +815,7 @@ def inventory(
         q = q.filter_by(blood_group=blood_group.value)
     if screening_status:
         q = q.filter_by(screening_status=screening_status.value)
-    rows = q.order_by(InventoryBatch.expires_at).all()
+    rows = sorted(q.all(), key=lambda b: (b.expires_at, b.id))
     now = datetime.utcnow()
     if expiring_within_hours is not None:
         rows = [
@@ -772,12 +844,12 @@ def inventory_create(
         if body.expires_at
         else collected + timedelta(hours=COMPONENT_CONFIG[body.component].shelf_life_hours)
     )
-    if collected > datetime.utcnow() + timedelta(minutes=2) or expiry <= collected:
+    if expiry <= collected:
         raise HTTPException(
             422,
             detail={
                 "code": "invalid_expiry",
-                "message": "Collection must be in the past and before expiry",
+                "message": "Expiry must be after collection",
                 "details": None,
             },
         )
@@ -875,7 +947,7 @@ def requests(
         q = q.filter_by(status=status)
     return [
         request_out(r, active_reserved(db, r.id))
-        for r in q.order_by(BloodRequest.required_by).all()
+        for r in sorted(q.all(), key=lambda r: (r.required_by, r.id))
     ]
 
 
@@ -900,8 +972,6 @@ def request_create(
     if not inst:
         raise HTTPException(404, "institution not found")
     role_guard(role, actor_id, inst.id, ("NETWORK_ADMIN", "HOSPITAL"))
-    if naive(body.required_by) <= datetime.utcnow():
-        raise HTTPException(422, "The request deadline must be in the future")
     row = BloodRequest(
         institution_id=inst.id,
         component=body.component.value,
@@ -939,9 +1009,6 @@ def request_create(
             actor_id,
         )
         db.commit()
-        if role != "NETWORK_ADMIN":
-            run = {"id": run["id"], "transfers": [t for t in run["transfers"]
-                                                  if t["destination_id"] == actor_id]}
         return {"request": out, "run": run}
     return out
 
@@ -963,12 +1030,7 @@ def optimization_run(body: OptimizationCreate, db: Session = Depends(get_db)):
 def optimization_history(
     limit: int = Query(default=10, ge=1, le=100), db: Session = Depends(get_db)
 ):
-    rows = (
-        db.query(OptimizationRun)
-        .order_by(desc(OptimizationRun.created_at), desc(OptimizationRun.id))
-        .limit(limit)
-        .all()
-    )
+    rows = completed_runs(db)[:limit]
     return [
         {
             "id": r.id,
@@ -985,12 +1047,9 @@ def optimization_history(
 
 @app.get("/api/optimization/latest")
 def optimization_latest(db: Session = Depends(get_db)):
-    row = (
-        db.query(OptimizationRun)
-        .order_by(desc(OptimizationRun.created_at), desc(OptimizationRun.id))
-        .first()
-    )
-    if not row or not row.payload:
+    runs = completed_runs(db)
+    row = runs[0] if runs else None
+    if not row:
         raise HTTPException(404, "no optimization run exists")
     return row.payload
 
@@ -1012,22 +1071,20 @@ def transfers(
     actor_id: int = Header(alias="X-Institution-Id"),
 ):
     validate_actor(db, role, actor_id)
-    q = db.query(Transfer)
+    rows = db.all(Transfer)
     if role == "BLOOD_BANK":
         if institution_id is not None and institution_id != actor_id:
             raise HTTPException(403, "transfers are scoped to outgoing source transfers")
-        q = q.filter(Transfer.source_id == actor_id)
+        rows = [t for t in rows if t.source_id == actor_id]
     elif role == "HOSPITAL":
         if institution_id is not None and institution_id != actor_id:
             raise HTTPException(403, "transfers are scoped to incoming destination transfers")
-        q = q.filter(Transfer.destination_id == actor_id)
+        rows = [t for t in rows if t.destination_id == actor_id]
     if status:
-        q = q.filter_by(status=status)
+        rows = [t for t in rows if t.status == status]
     if institution_id is not None:
-        q = q.filter(
-            (Transfer.source_id == institution_id) | (Transfer.destination_id == institution_id)
-        )
-    return [transfer_json(t) for t in q.order_by(Transfer.id).all()]
+        rows = [t for t in rows if institution_id in (t.source_id, t.destination_id)]
+    return [transfer_json(t) for t in rows]
 
 
 @app.post("/api/transfers/{transfer_id}/approve")
@@ -1038,6 +1095,13 @@ def transfer_approve(
     role: str = Header(alias="X-Role"),
     actor_id: int = Header(alias="X-Institution-Id"),
 ):
+    settings = db.get(NetworkSettings, "current")
+    if settings and settings.shadow_mode:
+        raise WorkflowError(
+            409,
+            "shadow_mode",
+            "Shadow mode is on: recommendations are recorded for comparison only",
+        )
     t = approve(db, transfer_id, body.settlement.value, role, actor_id)
     return transfer_json(t)
 
@@ -1102,10 +1166,9 @@ def ledger(
 ):
     validate_actor(db, role, actor_id)
     grouped = defaultdict(lambda: {"units_owed_to_from": 0, "fees_inr": 0})
-    q = db.query(LedgerEntry)
+    entries = db.all(LedgerEntry)
     if role != "NETWORK_ADMIN":
-        q = q.filter((LedgerEntry.from_id == actor_id) | (LedgerEntry.to_id == actor_id))
-    entries = q.all()
+        entries = [e for e in entries if actor_id in (e.from_id, e.to_id)]
     for e in entries:
         k = (e.from_id, e.to_id, e.component)
         grouped[k]["units_owed_to_from"] += e.units_owed_to_from
@@ -1128,7 +1191,7 @@ def audit_logs(
     validate_actor(db, role, actor_id)
     q = db.query(AuditLog)
     if role != "NETWORK_ADMIN":
-        q = q.filter(AuditLog.institution_id == actor_id)
+        q = q.filter_by(institution_id=actor_id)
     if entity_type:
         q = q.filter_by(entity_type=entity_type)
     if entity_id:
@@ -1144,24 +1207,13 @@ def audit_logs(
             "timestamp": x.timestamp.isoformat(),
             "metadata": x.metadata_json,
         }
-        for x in q.order_by(desc(AuditLog.id)).limit(limit).all()
+        for x in sorted(q.all(), key=lambda x: x.id, reverse=True)[:limit]
     ]
-
-
-def forecast_days(history, hours):
-    from backend.app.forecasting.methods import weighted_moving_average
-    vals = list(history)
-    points = []
-    for _ in range((hours+23)//24):
-        value = weighted_moving_average(vals)
-        vals.append(value)
-        points.append(round(value, 2))
-    return points
 
 
 @app.get("/api/risks")
 def risks(
-    horizon_hours: int = Query(72, ge=1, le=720),
+    horizon_hours: int = 72,
     db: Session = Depends(get_db),
     role: str = Header(alias="X-Role"),
     actor_id: int = Header(alias="X-Institution-Id"),
@@ -1169,12 +1221,12 @@ def risks(
     validate_actor(db, role, actor_id)
     now = datetime.utcnow()
     expiring = []
-    eq = db.query(InventoryBatch).filter(InventoryBatch.quantity_available > 0)
+    eq = db.query(InventoryBatch)
     if role != "NETWORK_ADMIN":
         eq = eq.filter_by(institution_id=actor_id)
-    for b in eq.all():
+    for b in (b for b in eq.all() if b.quantity_available > 0):
         hours = (b.expires_at - now).total_seconds() / 3600
-        if 0 <= hours <= horizon_hours and b.screening_status == "CLEARED":
+        if 0 <= hours <= 168:
             expiring.append(
                 {
                     "batch_id": b.id,
@@ -1185,16 +1237,14 @@ def risks(
                     "hours_to_expiry": round(hours, 2),
                 }
             )
-    state = build_state(db)
+    state = current_state(db)
     gaps = []
     for key, demand in state["daily_demand"].items():
         iid, comp, group = key
         if role != "NETWORK_ADMIN" and iid != actor_id:
             continue
         stock = state["stock"].get(key, 0)
-        predictions = forecast_days(state["history"][key], horizon_hours)
-        projected = max(0, round(sum(predictions[:-1]) + predictions[-1]*((horizon_hours-1)%24+1)/24
-                                 + state["reserves"].get(key, 0) - stock))
+        projected = max(0, round(demand * horizon_hours / 24 - stock))
         if projected:
             gaps.append(
                 {
@@ -1207,12 +1257,6 @@ def risks(
             )
     return {
         "expiring": expiring,
-        "series": [
-            {"institution_id": key[0], "component": key[1], "blood_group": key[2],
-             "history": values[-10:], "forecast": forecast_days(values, horizon_hours),
-             "stock": state["stock"].get(key, 0), "reserve": state["reserves"].get(key, 0)}
-            for key, values in state["history"].items() if role == "NETWORK_ADMIN" or key[0] == actor_id
-        ],
         "projected_shortages": sorted(gaps, key=lambda x: -x["projected_gap_units"]),
     }
 
@@ -1220,7 +1264,8 @@ def risks(
 @app.post("/api/disruptions")
 def disruption(body: DisruptionCreate, db: Session = Depends(get_db)):
     state = current_state(db)
-    before = db.query(OptimizationRun).order_by(desc(OptimizationRun.created_at)).first()
+    prior = completed_runs(db)
+    before = prior[0] if prior else None
     if body.type == "BANK_DOWN":
         if body.institution_id not in state["institutions"]:
             raise HTTPException(422, "institution_id is required and must exist")
@@ -1242,12 +1287,7 @@ def disruption(body: DisruptionCreate, db: Session = Depends(get_db)):
     else:
         raise HTTPException(422, "unsupported disruption type")
     old = (
-        [
-            transfer_json(t)
-            for t in db.query(Transfer)
-            .filter(Transfer.run_id == before.id, Transfer.status == "RECOMMENDED")
-            .all()
-        ]
+        [transfer_json(t) for t in db.find(Transfer, run_id=before.id, status="RECOMMENDED")]
         if before
         else []
     )
@@ -1293,7 +1333,7 @@ def disruption(body: DisruptionCreate, db: Session = Depends(get_db)):
 def benchmark_run(body: BenchmarkCreate, db: Session = Depends(get_db)):
     allowed = {
         "NORMAL",
-        "MULTI_EMERGENCY", "DEMAND_SPIKE",
+        "MULTI_EMERGENCY",
         "MASS_EXPIRY",
         "BANK_SHUTDOWN",
         "TRAFFIC_CONGESTION",
@@ -1303,7 +1343,7 @@ def benchmark_run(body: BenchmarkCreate, db: Session = Depends(get_db)):
         raise HTTPException(422, "invalid benchmark scenario")
     state = current_state(db)
     scenarios = (
-        ["NORMAL", "MULTI_EMERGENCY", "DEMAND_SPIKE", "MASS_EXPIRY", "BANK_SHUTDOWN", "TRAFFIC_CONGESTION"]
+        ["NORMAL", "MULTI_EMERGENCY", "MASS_EXPIRY", "BANK_SHUTDOWN", "TRAFFIC_CONGESTION"]
         if body.scenario == "ALL"
         else [body.scenario]
     )
@@ -1320,21 +1360,367 @@ def benchmark_run(body: BenchmarkCreate, db: Session = Depends(get_db)):
         "scenarios": runs,
         "notes": list(dict.fromkeys(notes)),
     }
-    app.state.benchmarks[result["id"]] = result
+    db.add(BenchmarkResult(id=result["id"], result=result))
+    db.commit()
     return result
 
 
 @app.get("/api/benchmark/{benchmark_id}")
-def benchmark_get(benchmark_id: str):
-    result = app.state.benchmarks.get(benchmark_id)
-    if not result:
+def benchmark_get(benchmark_id: str, db: Session = Depends(get_db)):
+    row = db.get(BenchmarkResult, benchmark_id)
+    if not row:
         raise HTTPException(404, "benchmark not found")
-    return result
+    return row.result
 
 
 @app.get("/api/benchmark/{benchmark_id}/csv")
-def benchmark_csv(benchmark_id: str):
-    result = app.state.benchmarks.get(benchmark_id)
-    if not result:
+def benchmark_csv(benchmark_id: str, db: Session = Depends(get_db)):
+    row = db.get(BenchmarkResult, benchmark_id)
+    if not row:
         raise HTTPException(404, "benchmark not found")
-    return Response(content=csv_text(result), media_type="text/csv; charset=utf-8")
+    return Response(content=csv_text(row.result), media_type="text/csv; charset=utf-8")
+
+
+# ---- Donor alerts (deck stage 4: "redistribution or targeted donor alerts") -----------------
+
+
+@app.get("/api/donor-alerts")
+def donor_alerts(
+    status: str | None = "OPEN",
+    db: Session = Depends(get_db),
+    role: str = Header(alias="X-Role"),
+    actor_id: int = Header(alias="X-Institution-Id"),
+):
+    validate_actor(db, role, actor_id)
+    rows = db.all(DonorAlert)
+    if status:
+        rows = [a for a in rows if a.status == status]
+    if role == "HOSPITAL":
+        rows = [a for a in rows if a.institution_id == actor_id]
+    elif role == "BLOOD_BANK":
+        rows = [
+            a
+            for a in rows
+            if any(s["institution_id"] == actor_id for s in a.details.get("collection_sites", []))
+        ]
+    return [donor_alert_json(a) for a in sorted(rows, key=lambda a: a.id, reverse=True)]
+
+
+class DonorAlertUpdate(BaseModel):
+    status: str = Field(pattern="^(RESOLVED|CANCELLED)$")
+    note: str | None = Field(default=None, max_length=300)
+
+
+@app.post("/api/donor-alerts/{alert_id}/status")
+def donor_alert_update(
+    alert_id: int,
+    body: DonorAlertUpdate,
+    db: Session = Depends(get_db),
+    role: str = Header(alias="X-Role"),
+    actor_id: int = Header(alias="X-Institution-Id"),
+):
+    validate_actor(db, role, actor_id)
+    alert = db.get(DonorAlert, alert_id)
+    if not alert:
+        raise HTTPException(404, "donor alert not found")
+    role_guard(role, actor_id, alert.institution_id, ("NETWORK_ADMIN", "HOSPITAL"))
+    alert.status = body.status
+    audit(
+        db,
+        role,
+        actor_id,
+        f"DONOR_ALERT_{body.status}",
+        "donor_alert",
+        alert.id,
+        {"note": body.note},
+    )
+    db.commit()
+    return donor_alert_json(alert)
+
+
+# ---- Network settings: shared disruptions and shadow mode -----------------------------------
+
+
+class NetworkSettingsUpdate(BaseModel):
+    shadow_mode: bool | None = None
+    traffic_multiplier: float | None = Field(default=None, ge=0.5, le=5)
+    blocked_routes: list[tuple[int, int]] | None = None
+
+
+def settings_json(row):
+    return {
+        "shadow_mode": row.shadow_mode,
+        "traffic_multiplier": row.traffic_multiplier,
+        "blocked_routes": [
+            [int(a), int(b)] for a, _, b in (x.partition("-") for x in row.blocked_routes)
+        ],
+        "storage_backend": get_store().backend,
+    }
+
+
+@app.get("/api/network/settings")
+def network_settings_get(
+    db: Session = Depends(get_db),
+    role: str = Header(alias="X-Role"),
+    actor_id: int = Header(alias="X-Institution-Id"),
+):
+    validate_actor(db, role, actor_id)
+    return settings_json(db.get(NetworkSettings, "current") or NetworkSettings())
+
+
+@app.put("/api/network/settings")
+def network_settings_put(body: NetworkSettingsUpdate, db: Session = Depends(get_db)):
+    row = db.get(NetworkSettings, "current")
+    if row is None:
+        row = NetworkSettings(id="current")
+        db.add(row)
+    if body.shadow_mode is not None:
+        row.shadow_mode = body.shadow_mode
+    if body.traffic_multiplier is not None:
+        row.traffic_multiplier = body.traffic_multiplier
+    if body.blocked_routes is not None:
+        row.blocked_routes = [f"{a}-{b}" for a, b in body.blocked_routes]
+    audit(
+        db,
+        "NETWORK_ADMIN",
+        None,
+        "NETWORK_SETTINGS",
+        "network_settings",
+        "current",
+        body.model_dump(exclude_none=True),
+    )
+    db.commit()
+    return settings_json(row)
+
+
+# ---- Inventory feed connector (deck roadmap step 3: hospital & bank inventory feeds) ---------
+
+
+class FeedRecord(BaseModel):
+    external_ref: str = Field(min_length=1, max_length=80)
+    component: Component
+    blood_group: BloodGroup
+    quantity: int = Field(ge=0, le=500)
+    collected_at: datetime
+    expires_at: datetime | None = None
+    screening_status: ScreeningStatus = ScreeningStatus.CLEARED
+    phenotype_tags: list[str] = Field(default_factory=list)
+
+
+class InventoryFeed(BaseModel):
+    institution_id: int
+    records: list[dict] | None = None
+    csv: str | None = Field(default=None, max_length=200_000)
+
+
+def _feed_rows(body: InventoryFeed) -> list[dict]:
+    if body.csv:
+        import csv
+        import io
+
+        rows = []
+        for row in csv.DictReader(io.StringIO(body.csv.strip())):
+            row = {k.strip(): (v or "").strip() for k, v in row.items() if k}
+            if row.get("phenotype_tags"):
+                row["phenotype_tags"] = [
+                    t for t in row["phenotype_tags"].replace(";", ",").split(",") if t
+                ]
+            else:
+                row.pop("phenotype_tags", None)
+            if not row.get("expires_at"):
+                row.pop("expires_at", None)
+            if not row.get("screening_status"):
+                row.pop("screening_status", None)
+            rows.append(row)
+        return rows
+    return list(body.records or [])
+
+
+@app.post("/api/connectors/inventory-feed")
+def inventory_feed(
+    body: InventoryFeed,
+    db: Session = Depends(get_db),
+    role: str = Header(alias="X-Role"),
+    actor_id: int = Header(alias="X-Institution-Id"),
+):
+    """Idempotent stock sync: rows are matched on (institution, external_ref)."""
+    validate_actor(db, role, actor_id)
+    inst = db.get(Institution, body.institution_id)
+    if not inst:
+        raise HTTPException(404, "institution not found")
+    role_guard(role, actor_id, inst.id, ("NETWORK_ADMIN", "BLOOD_BANK", "HOSPITAL"))
+    existing = {
+        b.external_ref: b for b in db.find(InventoryBatch, institution_id=inst.id) if b.external_ref
+    }
+    created = updated = 0
+    rejected = []
+    for idx, raw in enumerate(_feed_rows(body), start=1):
+        try:
+            rec = FeedRecord.model_validate(raw)
+        except Exception as exc:  # pydantic ValidationError -> per-row report
+            rejected.append(
+                {
+                    "row": idx,
+                    "external_ref": raw.get("external_ref"),
+                    "error": str(exc).splitlines()[0],
+                }
+            )
+            continue
+        collected = naive(rec.collected_at)
+        expiry = (
+            naive(rec.expires_at)
+            if rec.expires_at
+            else collected + timedelta(hours=COMPONENT_CONFIG[rec.component].shelf_life_hours)
+        )
+        if expiry <= collected:
+            rejected.append(
+                {"row": idx, "external_ref": rec.external_ref, "error": "expiry before collection"}
+            )
+            continue
+        row = existing.get(rec.external_ref)
+        if row is None:
+            row = InventoryBatch(
+                institution_id=inst.id,
+                external_ref=rec.external_ref,
+                quantity_reserved=0,
+            )
+            db.add(row)
+            existing[rec.external_ref] = row
+            created += 1
+        else:
+            if rec.quantity < row.quantity_reserved:
+                rejected.append(
+                    {
+                        "row": idx,
+                        "external_ref": rec.external_ref,
+                        "error": "quantity below units reserved for approved transfers",
+                    }
+                )
+                continue
+            updated += 1
+        row.component = rec.component.value
+        row.blood_group = rec.blood_group.value
+        row.phenotype_tags = rec.phenotype_tags
+        row.quantity_total = rec.quantity
+        row.quantity_available = rec.quantity - row.quantity_reserved
+        row.collected_at = collected
+        row.expires_at = expiry
+        row.screening_status = rec.screening_status.value
+    audit(
+        db,
+        role,
+        actor_id,
+        "INVENTORY_FEED",
+        "institution",
+        inst.id,
+        {"created": created, "updated": updated, "rejected": len(rejected)},
+    )
+    db.commit()
+    return {"institution_id": inst.id, "created": created, "updated": updated, "rejected": rejected}
+
+
+# ---- Demand forecast (deck stage 2: weighted moving average) --------------------------------
+
+
+@app.get("/api/forecast")
+def forecast(
+    component: Component = Component.RBC,
+    blood_group: BloodGroup = BloodGroup.A_POS,
+    institution_id: int | None = None,
+    horizon_days: int = Query(default=7, ge=1, le=30),
+    db: Session = Depends(get_db),
+    role: str = Header(alias="X-Role"),
+    actor_id: int = Header(alias="X-Institution-Id"),
+):
+    validate_actor(db, role, actor_id)
+    if role != "NETWORK_ADMIN":
+        if institution_id is not None and institution_id != actor_id:
+            raise HTTPException(403, "forecasts are scoped to the current institution")
+        institution_id = actor_id
+    series = [
+        s
+        for s in db.find(
+            ConsumptionSeries, component=component.value, blood_group=blood_group.value
+        )
+        if institution_id is None or s.institution_id == institution_id
+    ]
+    if not series:
+        raise HTTPException(404, "no demand history for this selection")
+    length = min(len(s.units) for s in series)
+    units = [sum(s.units[-length:][i] for s in series) for i in range(length)]
+    start = min(s.start_day for s in series)
+    now = datetime.utcnow()
+    scope = {s.institution_id for s in series}
+    expiring = []
+    stock = 0
+    for b in db.find(InventoryBatch, component=component.value, blood_group=blood_group.value):
+        if b.institution_id not in scope or b.screening_status != "CLEARED" or b.expires_at <= now:
+            continue
+        stock += b.quantity_available
+        expiring.append(((b.expires_at - now).total_seconds() / 3600, b.quantity_available))
+    out = forecast_series(units, start, stock, expiring, horizon_days)
+    out.update(
+        {
+            "institution_id": institution_id,
+            "component": component.value,
+            "blood_group": blood_group.value,
+            "scope": "institution" if institution_id is not None else "network",
+            "data_label": "synthetic",
+        }
+    )
+    return out
+
+
+# ---- Digital twin (deck slide 7) and KPI evaluation (deck slide 8) --------------------------
+
+
+class TwinCreate(BaseModel):
+    scenario: str = "NORMAL"
+    seeds: int = Field(default=2, ge=1, le=5)
+    horizon_hours: int = Field(default=72, ge=12, le=168)
+    replan_hours: int = Field(default=6, ge=1, le=24)
+    compat_mode: CompatMode = CompatMode.COMPATIBLE
+    strategies: list[Strategy] | None = None
+
+
+@app.get("/api/simulation/scenarios")
+def twin_scenarios():
+    return [{"id": k, "description": v} for k, v in TWIN_SCENARIOS.items()]
+
+
+@app.post("/api/simulation/twin")
+def twin_run(body: TwinCreate, db: Session = Depends(get_db)):
+    if body.scenario not in TWIN_SCENARIOS:
+        raise HTTPException(422, "invalid twin scenario")
+    state = current_state(db)
+    result = run_twin(
+        state,
+        body.scenario,
+        body.strategies,
+        body.seeds,
+        body.horizon_hours,
+        body.replan_hours,
+        body.compat_mode,
+    )
+    result["id"] = str(uuid.uuid4())
+    result["kind"] = "digital_twin"
+    db.add(BenchmarkResult(id=result["id"], result=result))
+    audit(
+        db,
+        "NETWORK_ADMIN",
+        None,
+        "DIGITAL_TWIN_RUN",
+        "simulation",
+        result["id"],
+        {"scenario": body.scenario, "seeds": body.seeds},
+    )
+    db.commit()
+    return result
+
+
+@app.get("/api/simulation/twin/{run_id}")
+def twin_get(run_id: str, db: Session = Depends(get_db)):
+    row = db.get(BenchmarkResult, run_id)
+    if not row or row.result.get("kind") != "digital_twin":
+        raise HTTPException(404, "simulation run not found")
+    return row.result

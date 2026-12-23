@@ -1,11 +1,11 @@
-import httpx
 from collections import defaultdict
-from datetime import datetime, timedelta
+from dataclasses import asdict
+from datetime import datetime
 
 from backend.app.forecasting.methods import weighted_moving_average
 from backend.app.models.entities import (
     BloodRequest,
-    Consumption,
+    ConsumptionSeries,
     Institution,
     InventoryBatch,
     ReservePolicy,
@@ -15,7 +15,7 @@ from backend.app.routing.provider import DemoRoutesProvider
 
 
 def as_dict(row):
-    return {c.name: getattr(row, c.name) for c in row.__table__.columns}
+    return asdict(row)
 
 
 def build_state(db, provider=None, blocked=None, traffic_multiplier=1.0):
@@ -31,35 +31,39 @@ def build_state(db, provider=None, blocked=None, traffic_multiplier=1.0):
             "licence_valid": i.licence_valid,
             "transport_available": i.transport_available,
         }
-        for i in db.query(Institution).all()
+        for i in db.all(Institution)
     }
     batches = []
     stock = defaultdict(int)
     reserves = defaultdict(int)
-    for b in db.query(InventoryBatch).all():
+    for b in db.all(InventoryBatch):
         row = as_dict(b)
         batches.append(row)
         if b.screening_status == "CLEARED" and b.expires_at > now:
             stock[(b.institution_id, b.component, b.blood_group)] += b.quantity_available
-    for p in db.query(ReservePolicy).all():
+    for p in db.all(ReservePolicy):
         reserves[(p.institution_id, p.component, p.blood_group)] += (
             p.minimum_reserve + p.safety_buffer
         )
     active = defaultdict(int)
-    for t in db.query(Transfer).filter(Transfer.status.in_(["APPROVED", "DISPATCHED"])).all():
+    for t in db.all(Transfer):
+        if t.status not in ("APPROVED", "DISPATCHED"):
+            continue
         for a in t.allocation or []:
             active[a["request_id"]] += a["quantity"]
     reqs = []
-    for r in db.query(BloodRequest).filter(BloodRequest.status.in_(["OPEN", "PARTIAL"])).all():
+    for r in db.all(BloodRequest):
+        if r.status not in ("OPEN", "PARTIAL"):
+            continue
         d = as_dict(r)
         d["quantity_outstanding"] = max(
             0, r.quantity_requested - r.quantity_fulfilled - active[r.id]
         )
         if d["quantity_outstanding"]:
             reqs.append(d)
-    demand_series = defaultdict(list)
-    for c in db.query(Consumption.institution_id, Consumption.component, Consumption.blood_group, Consumption.units).filter(Consumption.day >= now - timedelta(days=15)).order_by(Consumption.day).all():
-        demand_series[(c.institution_id, c.component, c.blood_group)].append(c.units)
+    demand_series = {}
+    for c in db.all(ConsumptionSeries):
+        demand_series[(c.institution_id, c.component, c.blood_group)] = list(c.units)[-90:]
     daily = {key: weighted_moving_average(values, 7) for key, values in demand_series.items()}
     provider = provider or DemoRoutesProvider(blocked, traffic_multiplier)
     routes = {}
@@ -71,12 +75,7 @@ def build_state(db, provider=None, blocked=None, traffic_multiplier=1.0):
             and i["licence_valid"]
             and i["transport_available"]
         ]
-        try:
-            matrix = provider.route_matrix_sync(candidates)
-        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
-            fallback = DemoRoutesProvider(blocked, traffic_multiplier)
-            fallback.routing_source = "estimate_fallback"
-            return build_state(db, fallback, blocked, traffic_multiplier)
+        matrix = provider.route_matrix_sync(candidates)
         for pair, route in matrix.items():
             routes[pair] = {
                 "distance_km": route.distance_km,
@@ -110,5 +109,4 @@ def build_state(db, provider=None, blocked=None, traffic_multiplier=1.0):
         "reserves": dict(reserves),
         "routes": routes,
         "daily_demand": dict(daily),
-        "history": dict(demand_series),
     }

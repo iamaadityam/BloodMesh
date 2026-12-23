@@ -2,11 +2,8 @@ import uuid
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from conftest import new_test_store
 
-from backend.app.db import Base
 from backend.app.models.entities import (
     BloodRequest,
     Institution,
@@ -17,16 +14,15 @@ from backend.app.models.entities import (
     Transfer,
 )
 from backend.app.services.workflow import WorkflowError, approve, finish, stop
+from backend.app.store import Session as StoreSession
 
 
 def fixture_db():
-    engine = create_engine(
-        "sqlite+pysqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine, expire_on_commit=False)
+    store = new_test_store()
+
+    def Session():  # noqa: N802
+        return StoreSession(store)
+
     db = Session()
     now = datetime.utcnow()
     source = Institution(

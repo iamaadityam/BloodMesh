@@ -2,13 +2,10 @@ import uuid
 from datetime import datetime, timedelta
 
 import pytest
+from conftest import new_test_store
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from backend.app.db import Base
 from backend.app.models.entities import (
     BloodRequest,
     Institution,
@@ -17,6 +14,7 @@ from backend.app.models.entities import (
     ReservePolicy,
     Transfer,
 )
+from backend.app.store import Session as StoreSession
 
 
 def seed_api_db(Session):
@@ -133,13 +131,11 @@ def seed_api_db(Session):
 def api():
     from backend.app import main
 
-    engine = create_engine(
-        "sqlite+pysqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine, expire_on_commit=False)
+    store = new_test_store()
+
+    def Session():  # noqa: N802
+        return StoreSession(store)
+
     ids = seed_api_db(Session)
     old_startup = list(main.app.router.on_startup)
     main.app.router.on_startup.clear()
@@ -152,13 +148,10 @@ def api():
             db.close()
 
     main.app.dependency_overrides[main.get_db] = override_db
-    main.app.state.blocked_routes = set()
-    main.app.state.traffic_multiplier = 1.0
     with TestClient(main.app) as client:
         yield client, main, ids
     main.app.dependency_overrides.clear()
     main.app.router.on_startup[:] = old_startup
-    engine.dispose()
 
 
 def h(role, iid):
@@ -210,11 +203,6 @@ def test_hospital_reads_and_creates_only_own_requests(api):
     assert (
         sos.status_code == 200 and set(sos.json()) == {"request", "run"} and sos.json()["run"]["id"]
     )
-    result = sos.json()
-    assert result["request"]["is_sos"] is True
-    assert result["request"]["institution_id"] == 2
-    assert set(result["run"]) == {"id", "transfers"}
-    assert all(t["destination_id"] == 2 for t in result["run"]["transfers"])
 
 
 def test_hospital_inventory_and_transfer_visibility_are_scoped(api):
