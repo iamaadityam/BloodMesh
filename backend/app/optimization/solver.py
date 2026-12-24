@@ -7,7 +7,7 @@ from backend.app.compatibility import substitution_penalty
 from backend.app.config import COMPONENT_CONFIG, FIXED_SHIPMENT_COST_INR
 from backend.app.enums import BloodGroup, CompatMode, Component, SolverStatus, Strategy
 from backend.app.optimization.feasibility import audit_plan, check_candidate
-from backend.app.optimization.flow import min_cost_flow_plan
+from backend.app.optimization.flow import build_flow_network, min_cost_flow_plan, solve_network
 
 URGENCY_ORDER = {"CRITICAL": 0, "URGENT": 1, "ROUTINE": 2}
 
@@ -46,6 +46,8 @@ def _greedy(state: dict, mode: CompatMode, strategy: Strategy):
         for b in state["batches"]:
             if b["institution_id"] == r["institution_id"] or left_batch[b["id"]] <= 0:
                 continue
+            if b["component"] != r["component"]:
+                continue
             result = check_candidate(b, r, state, mode)
             if result["feasible"]:
                 key = (
@@ -77,119 +79,97 @@ def _cpsat(state: dict, mode: CompatMode, budget: float):
         return _greedy(state, mode, Strategy.NEAREST_FIRST), SolverStatus.UNKNOWN.value
     batches = {b["id"]: b for b in state["batches"]}
     requests = {r["id"]: r for r in state["requests"]}
-    arcs = []
-    for b in state["batches"]:
-        for r in state["requests"]:
-            if b["institution_id"] == r["institution_id"]:
-                continue
-            check = check_candidate(b, r, state, mode)
-            if check["feasible"]:
-                cap = min(check["capacity"], r["quantity_outstanding"])
-                if cap:
-                    arcs.append((b["id"], r["id"], cap, check))
+    graph, checks = build_flow_network(state, mode)
     model = cp_model.CpModel()
-    x = {}
-    pairs = set()
-    for bid, rid, cap, _ in arcs:
-        x[(bid, rid)] = model.NewIntVar(0, cap, f"x_{bid}_{rid}")
-        pairs.add((batches[bid]["institution_id"], requests[rid]["institution_id"]))
-    y = {pair: model.NewBoolVar(f"ship_{pair[0]}_{pair[1]}") for pair in pairs}
+    # Every variable by key: units ("x", batch, request), shipments ("y", source, destination) and
+    # ("unmet", request).
+    v = {}
     by_req = defaultdict(list)
     by_batch = defaultdict(list)
     by_source = defaultdict(list)
-    by_pair = defaultdict(list)
-    for bid, rid, cap, check in arcs:
-        var = x[(bid, rid)]
-        b = batches[bid]
-        r = requests[rid]
-        by_req[rid].append(var)
-        by_batch[bid].append(var)
-        key = (b["institution_id"], b["component"], b["blood_group"])
-        by_source[key].append(var)
-        by_pair[(b["institution_id"], r["institution_id"])].append(var)
-        model.Add(var <= cap * y[(b["institution_id"], r["institution_id"])])
-    unmet = {}
+    ship = {}
+    for (bid, rid), check in checks.items():
+        b, r = batches[bid], requests[rid]
+        cap = min(check["capacity"], r["quantity_outstanding"])
+        pair = ("y", b["institution_id"], r["institution_id"])
+        if pair not in v:
+            v[pair] = model.NewBoolVar(f"ship_{pair[1]}_{pair[2]}")
+        x = v[("x", bid, rid)] = model.NewIntVar(0, cap, f"x_{bid}_{rid}")
+        ship[("x", bid, rid)] = pair
+        by_req[rid].append(x)
+        by_batch[bid].append(x)
+        by_source[(b["institution_id"], b["component"], b["blood_group"])].append(x)
+        model.Add(x <= cap * v[pair])
     for rid, r in requests.items():
-        unmet[rid] = model.NewIntVar(0, r["quantity_outstanding"], f"unmet_{rid}")
-        model.Add(sum(by_req[rid]) + unmet[rid] == r["quantity_outstanding"])
-    for bid, vs in by_batch.items():
-        model.Add(sum(vs) <= batches[bid]["quantity_available"])
-    for key, vs in by_source.items():
-        model.Add(sum(vs) <= max(0, state["stock"].get(key, 0) - state["reserves"].get(key, 0)))
-    # Lexicographic objective stages. Stop as soon as a stage is not proved optimal.
-    expiring = []
-    arc_lookup = {(bid, rid): check for bid, rid, _, check in arcs}
-    for bid, rid, _, _ in arcs:
-        if arc_lookup[(bid, rid)]["expiry_margin_hours"] <= 72:
-            expiring.append(x[(bid, rid)])
-    cost_terms = []
-    sub_terms = []
-    for bid, rid, _, check in arcs:
-        var = x[(bid, rid)]
-        fee = COMPONENT_CONFIG[Component(batches[bid]["component"])].fee_inr_per_unit
-        cost_terms.append(var * (check["eta_minutes"] + fee))
-        sub_terms.append(
-            var
-            * substitution_penalty(
-                BloodGroup(batches[bid]["blood_group"]), BloodGroup(requests[rid]["blood_group"])
-            )
+        unmet = v[("unmet", rid)] = model.NewIntVar(0, r["quantity_outstanding"], f"unmet_{rid}")
+        model.Add(sum(by_req[rid]) + unmet == r["quantity_outstanding"])
+    for bid, units in by_batch.items():
+        model.Add(sum(units) <= batches[bid]["quantity_available"])
+    for key, units in by_source.items():
+        model.Add(sum(units) <= max(0, state["stock"].get(key, 0) - state["reserves"].get(key, 0)))
+
+    # Lexicographic objective stages, each as {variable: weight}.
+    short = {u: {} for u in URGENCY_ORDER}
+    for rid, r in requests.items():
+        short[r["urgency"]][("unmet", rid)] = 1
+    expiring, cost, substituted = {}, {}, {}
+    for (bid, rid), check in checks.items():
+        b, x = batches[bid], ("x", bid, rid)
+        if check["expiry_margin_hours"] <= 72:
+            expiring[x] = -1
+        cost[x] = (
+            check["eta_minutes"] + COMPONENT_CONFIG[Component(b["component"])].fee_inr_per_unit
         )
-    cost_terms += [v * FIXED_SHIPMENT_COST_INR for v in y.values()]
-    objectives = [
-        sum(unmet[r["id"]] for r in requests.values() if r["urgency"] == "CRITICAL"),
-        sum(unmet[r["id"]] for r in requests.values() if r["urgency"] == "URGENT"),
-        sum(unmet[r["id"]] for r in requests.values() if r["urgency"] == "ROUTINE"),
-        -sum(expiring),
-        sum(cost_terms),
-        sum(y.values()),
-        sum(sub_terms),
-    ]
-    stage_seconds = max(0.02, budget / len(objectives))
-    status_names = {
-        cp_model.OPTIMAL: "OPTIMAL",
-        cp_model.FEASIBLE: "FEASIBLE",
-        cp_model.INFEASIBLE: "INFEASIBLE",
-        cp_model.UNKNOWN: "UNKNOWN",
+        penalty = substitution_penalty(
+            BloodGroup(b["blood_group"]), BloodGroup(requests[rid]["blood_group"])
+        )
+        if penalty:
+            substituted[x] = penalty
+    pairs = dict.fromkeys(ship.values(), 1)
+    cost |= dict.fromkeys(pairs, FIXED_SHIPMENT_COST_INR)
+    stages = [*short.values(), expiring, cost, pairs, substituted]
+    stages = [weights for weights in stages if weights]
+
+    # Start from the min-cost flow plan, which covers as much demand as there is stock for. Only a
+    # better plan replaces it, so running out of time costs finer goals and never the units.
+    best = dict.fromkeys(v, 0) | {
+        ("unmet", rid): r["quantity_outstanding"] for rid, r in requests.items()
     }
+    for item in solve_network(graph)[0]:
+        x = ("x", item["batch_id"], item["request_id"])
+        best[x] = item["quantity"]
+        best[ship[x]] = 1
+        best[("unmet", item["request_id"])] -= item["quantity"]
+
+    def score(values):
+        return [sum(w * values[k] for k, w in weights.items()) for weights in stages]
+
     all_optimal = True
-    last_status = "OPTIMAL"
-    solved = False
-    best_values = {}
+    deadline = perf_counter() + budget
     solver = cp_model.CpSolver()
     solver.parameters.num_search_workers = 1
     solver.parameters.random_seed = 42
-    for objective in objectives:
+    solver.parameters.linearization_level = 2
+    for i, weights in enumerate(stages):
+        objective = cp_model.LinearExpr.WeightedSum([v[k] for k in weights], list(weights.values()))
         model.Minimize(objective)
-        solver.parameters.max_time_in_seconds = stage_seconds
+        model.ClearHints()
+        for key, value in best.items():
+            model.AddHint(v[key], value)
+        # Half of what is left, so that the hard cost goal can use what the quick ones do not need.
+        solver.parameters.max_time_in_seconds = max(0.02, (deadline - perf_counter()) / 2)
         status = solver.Solve(model)
-        last_status = status_names.get(status, "UNKNOWN")
-        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-            if not solved:
-                return [], last_status
-            all_optimal = False
-            break
-        solved = True
-        # Keep this stage's solution: a later stage that times out leaves the solver without
-        # a valid assignment, and reading values from it returns garbage.
-        best_values = {key: solver.Value(var) for key, var in x.items()}
-        best = int(round(solver.ObjectiveValue()))
-        if status != cp_model.OPTIMAL:
-            all_optimal = False
-            break
-        model.Add(objective == best)
-    plan = []
-    if solved:
-        for bid, rid, _, _ in arcs:
-            qty = best_values[(bid, rid)]
-            if qty:
-                plan.append({"batch_id": bid, "request_id": rid, "quantity": qty})
-    return plan, (
-        SolverStatus.OPTIMAL.value
-        if all_optimal
-        else SolverStatus.FEASIBLE.value
-        if solved
-        else last_status
-    )
+        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            # A stage does not look at the later goals, so its solution can be worse on those.
+            best = min(best, {key: solver.Value(var) for key, var in v.items()}, key=score)
+        model.Add(objective <= score(best)[i])
+        all_optimal &= status == cp_model.OPTIMAL
+    plan = [
+        {"batch_id": bid, "request_id": rid, "quantity": best[("x", bid, rid)]}
+        for bid, rid in checks
+        if best[("x", bid, rid)]
+    ]
+    return plan, (SolverStatus.OPTIMAL if all_optimal else SolverStatus.FEASIBLE).value
 
 
 def optimize(state: dict, strategy: Strategy, compat_mode: CompatMode, time_budget_s: float = 2.0):

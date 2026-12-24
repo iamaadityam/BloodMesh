@@ -11,7 +11,7 @@ RBC STRICT requires an exact group. RBC COMPATIBLE uses standard red-cell donor 
 ## Strategies
 
 - MIN_COST_FLOW (default in the UI) builds a layered flow network in NetworkX and solves it with OR-Tools `SimpleMinCostFlow` (NetworkX `min_cost_flow` is the fallback and is tested to reach the same total cost). Nodes: SOURCE → stock pool per (institution, component, group), whose capacity is stock minus reserve floor → batch (available units) → request → SINK (units requested). Batch→request arcs exist only for candidates that pass `check_candidate`, so hard rules are structural. Arc cost = ETA minutes + transport fee/10 + FEFO term (0–100, higher for units further from expiry) + substitution penalty. A SOURCE → shortfall → request path carries unmet demand at an urgency penalty (CRITICAL 10,000,000; URGENT 100,000; ROUTINE 1,000 per unit), so the solver maximises flow in urgency order before minimising cost. Run diagnostics (nodes, arcs, units routed and short) are stored with the run. Units short become targeted donor alerts (eligible donor groups; the two nearest operational banks as collection sites).
-- BLOODMESH creates integer batch/request allocation variables, source/destination shipment-open variables, and request unmet variables. It runs seven sequential objectives: unmet critical, urgent, routine demand; allocation of near-expiry units; travel/processing/fixed shipment cost; shipment count; substitution penalty. A proven objective value is fixed before the next stage. One worker and seed 42 are set. Any unproven stage prevents an OPTIMAL result.
+- BLOODMESH creates integer batch/request allocation variables, source/destination shipment-open variables, and request unmet variables. It runs seven sequential objectives: unmet critical, urgent, routine demand; allocation of near-expiry units; travel/processing/fixed shipment cost; shipment count; substitution penalty. It starts from the MIN_COST_FLOW plan, and only a plan that is better over all seven objectives in order replaces it. When time runs out it therefore keeps the best plan so far, which serves at least as much demand as MIN_COST_FLOW does. No stage may make the result of an earlier one worse. Each stage gets half of the time that is left (`time_budget_s`, 2 seconds unless the request says otherwise). One worker and seed 42 are set, but a stage that reaches its time limit can end differently on a slower or busier computer. Any unproven stage prevents an OPTIMAL result.
 - NEAREST_FIRST orders requests by urgency and deadline, then selects the closest eligible source and FEFO stock within it.
 - FEFO_ONLY uses the same request ordering and picks earliest-expiring eligible stock.
 - INDEPENDENT uses only local stock and proposes no transfer.
@@ -36,7 +36,8 @@ Each strategy receives a deep copy of state and the same seeded demand and disru
 - Shortfalls become URGENT patient requests due in 6 hours.
 - Daily donor collections at operational banks are sized to network demand (`supply_ratio`).
 - Transfers arrive after their route ETA, and expired units count as wastage.
-- The selected strategy replans every `replan_hours` and immediately on any new urgent shortfall, adding ROUTINE top-ups for 24 hours of cover.
+- The selected strategy replans every `replan_hours` and immediately on any new urgent shortfall, adding ROUTINE top-ups for 24 hours of cover. BLOODMESH gets the same 2 seconds per plan as in live planning.
+- Units that are on the road when the simulated period ends count for the patient they were sent to, if they arrive before the deadline.
 
 Scenario events:
 

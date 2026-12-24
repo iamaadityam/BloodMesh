@@ -58,7 +58,8 @@ def build_flow_network(state: dict, mode) -> tuple[nx.DiGraph, dict]:
         )
         graph.add_edge(SOURCE, ("shortfall", r["id"]), capacity=r["quantity_outstanding"], weight=0)
         for b in state["batches"]:
-            if b["institution_id"] == r["institution_id"]:
+            # Most pairs differ in component, so this test comes before the full check.
+            if b["institution_id"] == r["institution_id"] or b["component"] != r["component"]:
                 continue
             check = check_candidate(b, r, state, mode)
             if not check["feasible"]:
@@ -105,6 +106,10 @@ def _solve_ortools(graph: nx.DiGraph) -> dict:
 def min_cost_flow_plan(state: dict, mode) -> tuple[list[dict], str, dict]:
     """Return (plan, solver_label, diagnostics)."""
     graph, _checks = build_flow_network(state, mode)
+    return solve_network(graph)
+
+
+def solve_network(graph: nx.DiGraph) -> tuple[list[dict], str, dict]:
     try:
         flows = _solve_ortools(graph)
         solver = "ortools_min_cost_flow"

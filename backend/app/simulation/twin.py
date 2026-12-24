@@ -530,7 +530,11 @@ class _Sim:
                     "in_transit_units": sum(t["qty"] for _, _, t in self.in_flight),
                 }
             )
-        # Patient demand still open at the end of the horizon is unmet.
+        # Units that are on the road when the period ends still reach the patient.
+        self.in_transit_at_end = sum(t["qty"] for _, _, t in self.in_flight)
+        if self.in_flight:
+            self._arrivals(max(arrival for arrival, _, _ in self.in_flight))
+        # Patient demand that nothing was sent for is unmet.
         for r in self.requests:
             if r["status"] == "OPEN" and r["kind"] == "patient":
                 self.metrics["unmet_units"] += r["outstanding"]
@@ -540,7 +544,6 @@ class _Sim:
         m = self.metrics
         ships = m["shipments"]
         distance = sum(s["distance_km"] for s in ships)
-        received = sum(t["qty"] for _, _, t in self.in_flight)
         return {
             "wastage_pct": 100 * m["wasted_units"] / m["stocked_units"]
             if m["stocked_units"]
@@ -566,7 +569,7 @@ class _Sim:
             "distance_km": distance,
             "shipments": len(ships),
             "runtime_ms": m["runtime_ms"],
-            "in_transit_at_end": received,
+            "in_transit_at_end": self.in_transit_at_end,
             "replans": self.replans,
             "collected_units": m["collected_units"],
         }
@@ -580,7 +583,7 @@ def run_twin(
     horizon_hours: int = 72,
     replan_hours: int = 6,
     compat_mode: CompatMode = CompatMode.COMPATIBLE,
-    time_budget_s: float = 0.3,
+    time_budget_s: float = 2.0,  # what live plans get
     supply_ratio: float = 1.0,
 ) -> dict:
     if scenario not in SCENARIOS:
