@@ -1,31 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FlaskConical, Plus } from 'lucide-react'
+import { FlaskConical } from 'lucide-react'
 import { api, ApiError } from './api/client'
-import { BenchmarkScenarioView } from './components/BenchmarkScenarioView'
+import { CurrentPlan, WorkflowStages } from './components/CurrentPlan'
 import { DigitalTwinView } from './components/DigitalTwinView'
+import type { UpdateAlert } from './components/DonorCall'
 import { ForecastPanel } from './components/ForecastPanel'
-import { InventoryFeedPanel } from './components/InventoryFeedPanel'
-import { InventoryView } from './components/InventoryView'
-import { Layout, type NavTab } from './components/Layout'
-import { OverviewView } from './components/OverviewView'
-import { RequestsView } from './components/RequestsView'
+import { AdminHome, BankHome, HospitalHome } from './components/Homes'
+import { FirstVisit, GuidePage } from './components/HowItWorks'
+import { InventoryView, type BatchChange, type NewBatch } from './components/InventoryView'
+import { Layout } from './components/Layout'
+import { NetworkSettingsView } from './components/NetworkSettingsView'
+import { PlanButton } from './components/PlanButton'
+import { PlanningTabs } from './components/PlanningTabs'
+import { ActivityPanel, LedgerPanel, PastTransfersPage } from './components/RecordsViews'
+import { PastRequests, RequestCards, type RequestListProps } from './components/RequestCards'
+import { RequestForm, type RequestPayload, type RequestStart } from './components/RequestForm'
 import { RisksForecastView } from './components/RisksForecastView'
-import { TransfersQueueView, type QueueTab } from './components/TransfersQueueView'
+import { CompareView, DisruptionView } from './components/TestViews'
+import type { TransferContext } from './components/TransferTasks'
 import { Button } from './components/ui/Button'
+import { EmptyState } from './components/ui/Panel'
+import { Toasts } from './components/ui/Toasts'
 import { restoreFocus } from './lib/dom'
 import { parseUtc, plural } from './lib/format'
-import { LIVE_TRANSFER, STRATEGY_SHORT, codeLabel } from './lib/labels'
-import { unitsByGroup } from './lib/stock'
-import { Toasts } from './components/ui/Toasts'
+import { FORECAST_COMPONENTS, LIVE_TRANSFER, bloodText, refusalText } from './lib/labels'
+import { PAGE_COPY, canOpen, type Page, type PlanningTab } from './lib/pages'
+import { DEFAULT_OPTIONS, type PlanOptions } from './lib/plan'
+import { closedReason, homeText, notPlanned, waitingFor } from './lib/tasks'
 import type {
   ActorContext,
   AuditLogEntry,
   BenchmarkResponse,
   BenchmarkScenario,
-  BloodGroup,
   BloodRequest,
   CompatMode,
-  ComponentType,
   DashboardData,
   DisruptionResponse,
   DonorAlert,
@@ -37,66 +45,33 @@ import type {
   NetworkSettings,
   OptimizationHistoryItem,
   OptimizationRunPayload,
-  PlanView,
   RisksResponse,
-  ScreeningStatus,
   Settlement,
   SosPlan,
-  Strategy,
   TransferItem,
   TwinResponse,
   TwinScenario,
-  Urgency,
 } from './types/api'
-
-const PAGE_COPY: Record<NavTab, { title: string; description: string }> = {
-  overview: {
-    title: 'Network overview',
-    description: 'What the network needs, what it can share, and the transfers waiting for a decision.',
-  },
-  inventory: {
-    title: 'Stock & expiry',
-    description: 'Find batches by blood group, check expiry dates and keep facility stock up to date.',
-  },
-  requests: {
-    title: 'Blood requests',
-    description: 'Record what a facility needs and follow each request until it is filled.',
-  },
-  transfers: {
-    title: 'Transfer queue',
-    description: 'Approve proposed movements, then track dispatch and receipt.',
-  },
-  risks: {
-    title: 'Forecast & risks',
-    description: 'See likely shortages and expiring stock before they become urgent.',
-  },
-  benchmark: {
-    title: 'Benchmarks',
-    description: 'Replan the network around a disruption, and compare planning approaches on the same simulated days.',
-  },
-  twin: {
-    title: 'Digital twin & KPIs',
-    description: 'Run the network forward hour by hour and score each planning approach on five measures.',
-  },
-}
 
 /** The API gives a hospital the transfers it receives, and a blood bank the transfers it sends. */
 const isOwnTransfer = (t: TransferItem, who: ActorContext) =>
   who.role === 'NETWORK_ADMIN' || (who.role === 'HOSPITAL' ? t.destination_id : t.source_id) === who.institutionId
 
-/** What the new plan does for an SOS request. Its other transfers are for other requests, so they are left out. */
-const sosOutcome = ({ unmet }: SosPlan, { id, quantity_outstanding: needed }: BloodRequest) => {
+/** What the new plan does for an emergency request, which the API calls SOS. Its other transfers are for other requests, so they are left out. */
+const sosOutcome = ({ unmet }: SosPlan, { id, quantity_outstanding: needed }: BloodRequest, closed: string | null) => {
+  if (closed) return `No plan can send blood there, because the facility ${closed}.`
   const missing = unmet.find((u) => u.request_id === id)
   const matched = needed - (missing?.unmet_units ?? missing?.quantity ?? 0)
   return matched > 0
     ? `The new plan matches ${matched} of its ${plural(needed, 'unit')}, once the transfers are approved.`
-    : `The new plan found no stock for it, so ${plural(needed, 'unit')} ${needed === 1 ? 'is' : 'are'} still needed.`
+    : 'The new plan found no stock for it. Ask donors from the request below.'
 }
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Unexpected error')
+const errorText = (err: unknown) => (err instanceof Error ? refusalText(err.message) : 'Unexpected error')
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('overview')
+  const [page, setPage] = useState<Page>('home')
+  const [planningTab, setPlanningTab] = useState<PlanningTab>('plan')
   const [actor, setActor] = useState<ActorContext>({ role: 'NETWORK_ADMIN', institutionId: 0 })
   /** The viewer that the loaded data belongs to. */
   const [loadedActor, setLoadedActor] = useState<ActorContext | null>(null)
@@ -122,11 +97,13 @@ export default function App() {
   const [browsedRun, setBrowsedRun] = useState<OptimizationRunPayload | null>(null)
   const [optHistory, setOptHistory] = useState<OptimizationHistoryItem[]>([])
   const [selectedTransferId, setSelectedTransferId] = useState<number | null>(null)
-  /** The transfer this viewer has just decided on. It stays in a facility's plan until they move on. */
-  const [decidedId, setDecidedId] = useState<number | null>(null)
-  const [newRequest, setNewRequest] = useState(false)
-  const [stockGroup, setStockGroup] = useState<BloodGroup | ''>('')
-  const [queueTab, setQueueTab] = useState<QueueTab>('queue')
+  /** Used by every button that makes a plan. Set under Planning. */
+  const [planOptions, setPlanOptions] = useState<PlanOptions>(DEFAULT_OPTIONS)
+  /** What a link asked the next page to start with. */
+  const [startExpiring, setStartExpiring] = useState(false)
+  const [startMissing, setStartMissing] = useState(false)
+  const [formStart, setFormStart] = useState<RequestStart | null>(null)
+  const [newRequestId, setNewRequestId] = useState<number | null>(null)
 
   const [benchmark, setBenchmark] = useState<BenchmarkResponse | null>(null)
   const [disruption, setDisruption] = useState<DisruptionResponse | null>(null)
@@ -160,41 +137,60 @@ export default function App() {
 
   const headingRef = useRef<HTMLHeadingElement>(null)
   const focusHeading = useRef(false)
-  const currentTab = useRef(activeTab)
+  const currentPage = useRef(page)
+
+  const facilityName = (id: number) => (networkRoster.length > 0 ? networkRoster : institutions).find((i) => i.id === id)?.name
+  const title =
+    page === 'requests' && actor.role === 'BLOOD_BANK' ? 'Requests for your site' : page !== 'home' ? PAGE_COPY[page].title : actor.role === 'NETWORK_ADMIN' ? 'Network today' : (facilityName(actor.institutionId) ?? 'Home')
 
   useEffect(() => {
-    document.title = `${PAGE_COPY[activeTab].title} | BloodMesh`
+    document.title = `${title} | BloodMesh`
+  }, [title])
+
+  useEffect(() => {
     if (!focusHeading.current) return
     focusHeading.current = false
+    // The card of a new request has taken the focus already.
+    if (document.activeElement?.closest('article')) return
     headingRef.current?.focus({ preventScroll: true })
-  }, [activeTab])
+  }, [page])
 
-  const navigateToTab = (tab: NavTab) => {
+  /** Forgets what links asked the current page to start with. */
+  const startAfresh = () => {
+    setStartExpiring(false)
+    setStartMissing(false)
+    setFormStart(null)
+    setNewRequestId(null)
+  }
+
+  const navigate = (next: Page) => {
     focusHeading.current = false
-    currentTab.current = tab
-    setStockGroup('')
-    setNewRequest(false)
-    setDecidedId(null)
-    setQueueTab('queue')
-    setActiveTab(tab)
+    currentPage.current = next
+    startAfresh()
+    setPage(next)
     window.scrollTo({ top: 0 })
   }
 
   /** For buttons inside a page: they disappear with it, so focus goes to the new page's heading. */
-  const openPage = (tab: NavTab) => {
-    const changes = tab !== currentTab.current
-    navigateToTab(tab)
+  const openPage = (next: Page) => {
+    const changes = next !== currentPage.current
+    navigate(next)
     focusHeading.current = changes
   }
 
-  const openStockGroup = (group: BloodGroup) => {
-    openPage('inventory')
-    setStockGroup(group)
+  const openExpiring = () => {
+    openPage('stock')
+    setStartExpiring(true)
   }
 
-  const openNewRequest = () => {
+  const openMissing = () => {
     openPage('requests')
-    setNewRequest(true)
+    setStartMissing(true)
+  }
+
+  const askAgain = (r: BloodRequest, units: number) => {
+    openPage('request')
+    setFormStart({ institution_id: r.institution_id, component: r.component, blood_group: r.blood_group, quantity: units, required_phenotype_tags: r.required_phenotype_tags })
   }
 
   /** Each action starts without the messages of earlier ones. A success then never hides another action's error. */
@@ -215,7 +211,6 @@ export default function App() {
 
   const reportError = (err: unknown) =>
     setErrorMsg(isViewing(actor) ? errorText(err) : 'An action that was started before the viewer changed did not go through.')
-
 
   /**
    * Loads the admin's plans. They are kept even if the viewer changes meanwhile: only a newer
@@ -305,10 +300,13 @@ export default function App() {
 
   const changeActor = (next: ActorContext) => {
     setActor(next)
-    // The page opens afresh for the new viewer, without the filter or form that a link asked for.
-    setStockGroup('')
-    setNewRequest(false)
-    setDecidedId(null)
+    // The page opens afresh for the new viewer, or their home page if they do not have it.
+    startAfresh()
+    // For a blood bank the list of its own requests is not a usual page, and most have none.
+    if (!canOpen(next.role, page) || (next.role === 'BLOOD_BANK' && page === 'requests')) {
+      currentPage.current = 'home'
+      setPage('home')
+    }
     // These describe the previous viewer's page.
     setLoadError(null)
     clearMessages()
@@ -339,7 +337,6 @@ export default function App() {
     setLatestRun('totals' in run ? run : undefined)
     setPlanFailed(false)
     setBrowsedRun(null)
-    setDecidedId(null)
     setDisruption(null)
     if (!isViewing(who)) return
     // Update the list at once, whether or not the reload that follows succeeds. The API has
@@ -371,10 +368,9 @@ export default function App() {
       setBenchmark(null)
       setTwin(null)
       setSelectedTransferId(null)
-      setDecidedId(null)
       setResetCount((n) => n + 1)
       await refreshAll()
-      notify('Demo data has been reset to its starting state.')
+      notify('The demo data is back to its starting state.')
     } catch (err) {
       reportError(err)
     } finally {
@@ -382,24 +378,22 @@ export default function App() {
     }
   }
 
-  const handleRunOptimization = async (params: {
-    strategy: Strategy
-    compat_mode: CompatMode
-    time_budget_s: number
-  }) => {
+  const handleRunOptimization = async () => {
     clearMessages()
     setRunningOpt(true)
     try {
-      const run = await api.runOptimization(actor, params)
+      const run = await api.runOptimization(actor, planOptions)
       showNewRun(run, actor)
       await refreshAll()
       const { fulfilled, requested } = run.totals
-      if (isViewing(actor)) notify(`Transfer plan ready: ${fulfilled} of ${requested} requested units matched.`)
-      else setNoticeMsg('The network admin’s new transfer plan is ready.')
+      if (isViewing(actor)) notify(`Plan ready: ${fulfilled} of ${requested} units matched. Nothing moves until staff approve it.`)
+      else setNoticeMsg('The network admin’s new plan is ready.')
     } catch (err) {
       await refused(err)
     } finally {
       setRunningOpt(false)
+      // The button that asked first is another one than the button for the first plan.
+      restoreFocus(() => headingRef.current)
     }
   }
 
@@ -419,10 +413,10 @@ export default function App() {
   /** For callers with nothing to keep open: change() has already shown the error. */
   const reported = () => undefined
 
-  const handleUpdateDonorAlert = async (id: number, status: 'RESOLVED' | 'CANCELLED') => {
+  const handleUpdateDonorAlert: UpdateAlert = async (id, status) => {
     await change(
       () => api.updateDonorAlert(actor, id, status),
-      () => (status === 'RESOLVED' ? 'Donor alert marked as covered by donors.' : 'Donor alert cancelled.'),
+      () => 'The call for donors is closed. The request stays open until units arrive.',
     ).catch(reported)
   }
 
@@ -434,9 +428,9 @@ export default function App() {
       settingsSeq.current++
       setNetworkSettings(updated)
       if (payload.shadow_mode !== undefined) {
-        notify(updated.shadow_mode ? 'Shadow mode on: plans are recorded but cannot be approved.' : 'Shadow mode off: approvals re-enabled.')
+        notify(updated.shadow_mode ? 'Shadow mode is on. Plans are recorded, but no transfer can be approved.' : 'Shadow mode is off. Transfers can be approved again.')
       } else if (payload.traffic_multiplier !== undefined) {
-        notify(`Traffic multiplier set to ×${updated.traffic_multiplier}. Re-run the plan to use new travel times.`)
+        notify(`Traffic is set to ${updated.traffic_multiplier === 1 ? 'normal' : `${updated.traffic_multiplier} times normal`}. Find a new plan to use the new travel times.`)
       }
       await refreshLogs()
     } catch (err) {
@@ -482,7 +476,7 @@ export default function App() {
   const handleInventoryFeed = async (institutionId: number, csv: string): Promise<InventoryFeedResult> => {
     return change(
       () => api.inventoryFeed(actor, { institution_id: institutionId, csv }),
-      (res) => `Stock synced: ${res.created} added, ${res.updated} updated, ${res.rejected.length} rejected.`,
+      (res) => `Stock updated: ${res.created} added, ${res.updated} changed, ${res.rejected.length} rejected.`,
     )
   }
 
@@ -501,55 +495,49 @@ export default function App() {
     }
   }
 
-  const handleApproveTransfer = async (id: number, settlement: Settlement) => {
-    setDecidedId(id)
-    await change(() => api.approveTransfer(actor, id, settlement), () => `Transfer #${id} approved ${settlement === 'FEE' ? 'with a fee' : 'as credit'}.`).catch(reported)
+  /** "2 units of B+ platelets to Safdarjung Hospital", for the message after an action. */
+  const describe = (id: number) => {
+    const t = transfers.find((x) => x.id === id)
+    return t ? `${bloodText(t.quantity, t.blood_group, t.component)} to ${facilityName(t.destination_id) ?? `facility #${t.destination_id}`}` : `transfer #${id}`
   }
 
-  const handleRejectTransfer = async (id: number, reason?: string) => {
-    setDecidedId(id)
-    await change(() => api.rejectTransfer(actor, id, reason), () => `Transfer #${id} rejected.`).catch(reported)
+  const actions = {
+    onApprove: async (id: number, settlement: Settlement) => {
+      await change(() => api.approveTransfer(actor, id, settlement), () => `Approved: ${describe(id)}. Next: mark it as sent when it leaves.`).catch(reported)
+    },
+    onReject: async (id: number, reason?: string) => {
+      await change(() => api.rejectTransfer(actor, id, reason), () => `Rejected: ${describe(id)}. The request stays open.`).catch(reported)
+    },
+    onCancel: async (id: number, reason?: string) => {
+      await change(() => api.cancelTransfer(actor, id, reason), () => `Cancelled: ${describe(id)}. The units are back in free stock.`).catch(reported)
+    },
+    onDispatch: async (id: number) => {
+      await change(
+        () => api.dispatchTransfer(actor, id, { cold_chain_ok: true, packaging_ok: true, documents_ok: true }),
+        () => `Marked as sent: ${describe(id)}. Next: the hospital confirms receipt.`,
+      ).catch(reported)
+    },
+    onReceive: async (id: number) => {
+      await change(
+        () => api.receiveTransfer(actor, id, { visual_inspection_ok: true, temp_ok: true, documents_ok: true }),
+        ({ units_unusable: lost, request_ids: ids }) => {
+          if (!lost) return `Received: ${describe(id)}. The units are now in ${actor.role === 'HOSPITAL' ? 'your' : 'its'} stock.`
+          const inTime = requests.some((r) => ids.includes(r.id) && parseUtc(r.required_by).getTime() > Date.now())
+          return `Received, but ${plural(lost, 'unit')} cannot be used for this request. Check ${lost === 1 ? 'its' : 'their'} release status and expiry. ${
+            inTime ? 'The request stays open.' : 'The deadline has passed, so ask again if you still need blood.'
+          }`
+        },
+      ).catch(reported)
+    },
   }
 
-  const handleCancelTransfer = async (id: number, reason?: string) => {
-    await change(() => api.cancelTransfer(actor, id, reason), () => `Transfer #${id} cancelled.`).catch(reported)
+  const handleCreateBatch = async (payload: NewBatch) => {
+    await change(() => api.createInventory(actor, payload), () => 'Batch added to your stock list.')
   }
 
-  const handleDispatchTransfer = async (id: number) => {
-    await change(
-      () => api.dispatchTransfer(actor, id, { cold_chain_ok: true, packaging_ok: true, documents_ok: true }),
-      () => `Transfer #${id} dispatched.`,
-    ).catch(reported)
-  }
-
-  const handleReceiveTransfer = async (id: number) => {
-    await change(
-      () => api.receiveTransfer(actor, id, { visual_inspection_ok: true, temp_ok: true, documents_ok: true }),
-      ({ units_unusable: lost, request_ids: ids }) => {
-        if (!lost) return `Transfer #${id} received and inventory updated.`
-        const inTime = requests.some((r) => ids.includes(r.id) && parseUtc(r.required_by).getTime() > Date.now())
-        return `Transfer #${id} received, but ${plural(lost, 'unit')} cannot be used for this request. Check ${lost === 1 ? 'its' : 'their'} release status and expiry. ${
-          inTime ? 'The request stays open.' : 'The deadline has passed, so create a new request if you still need blood.'
-        }`
-      },
-    ).catch(reported)
-  }
-
-  const handleCreateBatch = async (payload: {
-    institution_id: number
-    component: ComponentType
-    blood_group: BloodGroup
-    quantity: number
-    screening_status: ScreeningStatus
-  }) => {
-    await change(() => api.createInventory(actor, payload), () => 'Stock batch added to the demo data.')
-  }
-
-  const handlePatchBatch = async (
-    batchId: number,
-    payload: { screening_status?: ScreeningStatus; quantity_available?: number },
-  ) => {
-    await change(() => api.patchInventory(actor, batchId, payload), () => `Batch #${batchId} updated.`).catch(reported)
+  /** Passes a failure on, so that the form stays open with what was entered. */
+  const handlePatchBatch = async (batchId: number, payload: BatchChange) => {
+    await change(() => api.patchInventory(actor, batchId, payload), () => `Batch #${batchId} updated.`)
   }
 
   const isPlanned = (requestId: number, moves: TransferItem[]) =>
@@ -559,7 +547,7 @@ export default function App() {
    * The API saves an SOS request before it plans for it, so the request can exist although the call failed.
    * The deadline tells it from a colleague's request for the same units: the form sends it to the millisecond.
    */
-  const findSavedSos = async (sent: { institution_id: number; component: ComponentType; blood_group: BloodGroup; quantity: number; required_by: string }) => {
+  const findSavedSos = async (sent: RequestPayload) => {
     const [all, moves] = await Promise.all([api.requests(actor), api.transfers(actor)])
     const request = all.find(
       (r) =>
@@ -573,7 +561,7 @@ export default function App() {
     return request && { id: request.id, planned: isPlanned(request.id, moves) }
   }
 
-  const sosFailed = async (err: unknown, sent: Parameters<typeof findSavedSos>[0], facility: string) => {
+  const sosFailed = async (err: unknown, sent: RequestPayload, facility: string) => {
     // Any other refusal comes before the request is saved.
     const maybeSaved = !(err instanceof ApiError) || err.status === 409 || err.status >= 500
     const saved = maybeSaved ? await findSavedSos(sent).catch(() => null) : undefined
@@ -581,52 +569,61 @@ export default function App() {
     if (saved === undefined) {
       reportError(err)
     } else if (saved === null) {
-      setErrorMsg(`The network did not answer, so the SOS for ${facility} may or may not be saved. Check the request list before you send it again.`)
+      setErrorMsg(`The network did not answer, so the emergency request for ${facility} may or may not be saved. Check ${actor.role === 'HOSPITAL' ? 'your open requests' : 'the request list'} before you send it again.`)
     } else {
       sosSaved(saved.id, saved.planned, facility)
     }
   }
 
   const sosSaved = (id: number, planned: boolean, facility: string) => {
-    if (isViewing(actor) && currentTab.current === 'requests') openPage('overview')
-    const name = `SOS request #${id} for ${facility}`
-    if (planned) setNoticeMsg(`${name} is saved, and a transfer plan includes units for it.`)
+    if (isViewing(actor) && currentPage.current === 'request') {
+      openPage('home')
+      setNewRequestId(id)
+    }
+    const name = `Emergency request #${id} for ${facility}`
+    if (planned) setNoticeMsg(`${name} is saved, and a plan includes units for it.`)
     else
       setErrorMsg(
         `${name} is saved, but no transfer is planned for it. Do not send it again. ${
-          actor.role === 'NETWORK_ADMIN' ? 'Choose “Find transfer plan” to plan it.' : 'Ask the network admin to find a transfer plan.'
+          actor.role === 'NETWORK_ADMIN' ? 'Find a new plan on the home page to include it.' : 'Ask the network admin to find a new plan.'
         }`,
       )
   }
 
-  const handleCreateRequest = async (payload: {
-    institution_id: number
-    component: ComponentType
-    blood_group: BloodGroup
-    quantity: number
-    urgency: Urgency
-    required_by: string
-    is_sos: boolean
-  }) => {
+  const handleCreateRequest = async (payload: RequestPayload) => {
     clearMessages()
-    const facility = networkRoster.find((i) => i.id === payload.institution_id)?.name ?? `facility #${payload.institution_id}`
+    const facility = facilityName(payload.institution_id) ?? `facility #${payload.institution_id}`
+    const closed = closedReason(institutions.find((i) => i.id === payload.institution_id))
     try {
       const res = await api.createRequest(actor, payload)
       const sos = 'run' in res
       const plan = sos ? res.run : null
-      const name = sos ? `SOS request #${res.request.id}` : `Request #${res.id}`
+      const saved = sos ? res.request : res
+      const id = saved.id
+      const name = `${sos ? 'Emergency request' : 'Request'} #${id}`
+      /** Leaves the form, unless the user has gone elsewhere meanwhile. The new card then takes the focus. */
+      const leaveForm = (next: Page) => {
+        if (currentPage.current !== 'request') return
+        openPage(next)
+        setNewRequestId(id)
+      }
       if (plan) showNewRun(plan, actor)
+      // Show it at once, whether or not the reload that follows succeeds.
+      if (isViewing(actor)) setRequests((current) => [...current.filter((r) => r.id !== id), saved])
       if (sos && !plan) {
         // Another plan may include the request already, or this one was saved but its answer was lost.
         const moves = await api.transfers(actor).catch(() => [])
         sosSaved(res.request.id, isPlanned(res.request.id, moves), facility)
       } else if (!isViewing(actor)) {
-        setNoticeMsg(`${name} created for ${facility}.`)
+        setNoticeMsg(`${name} for ${facility} was sent.`)
       } else if (sos && plan) {
-        if (currentTab.current === 'requests') openPage('overview')
-        notify(`${name} created. ${sosOutcome(plan, res.request)}`)
+        // The admin goes on to approve what was found, or to the request that still needs a source.
+        const found = plan.transfers.some((t) => t.request_ids.includes(id))
+        leaveForm(actor.role === 'NETWORK_ADMIN' && !found ? 'requests' : 'home')
+        notify(`Emergency request sent. ${sosOutcome(plan, res.request, closed)}`)
       } else {
-        notify(`${name} created.`)
+        leaveForm(actor.role === 'NETWORK_ADMIN' ? 'requests' : 'home')
+        notify(closed ? `Request saved. No plan can send blood there, because the facility ${closed}.` : `Request sent. Next: ${actor.role === 'NETWORK_ADMIN' ? 'find a new plan on the home page.' : 'the network admin looks for matching stock.'}`)
       }
       await refreshAll()
     } catch (err) {
@@ -651,8 +648,8 @@ export default function App() {
       setDisruption(res)
       await refreshAll()
       const { fulfilled, requested } = res.after_run.totals
-      if (isViewing(actor)) notify(`Disruption simulated. The new plan matches ${fulfilled} of ${requested} units.`)
-      else setNoticeMsg('Disruption simulated.')
+      if (isViewing(actor)) notify(`Disruption tested. The new plan matches ${fulfilled} of ${requested} units.`)
+      else setNoticeMsg('The disruption test is finished.')
     } catch (err) {
       await refused(err)
     } finally {
@@ -667,9 +664,9 @@ export default function App() {
     horizon_hours: number
   }) => {
     setRunningBenchmark(true)
-    await runSimulation('scenario comparison', () => api.runBenchmark(actor, params), (res) => {
+    await runSimulation('comparison', () => api.runBenchmark(actor, params), (res) => {
       setBenchmark(res)
-      notify('Scenario comparison is ready.')
+      notify('The comparison is ready.')
     })
     setRunningBenchmark(false)
   }
@@ -704,107 +701,129 @@ export default function App() {
   /** Until the new viewer's data has loaded, everything below still belongs to the previous one. */
   const ready = dashboard != null && loadedActor === actor
   // A saved plan keeps the statuses it started with, so the live list has the last word on its transfers.
-  const withLiveStatus = (run: OptimizationRunPayload) => run.transfers.map((t) => transfers.find((l) => l.id === t.id && l.run_id === t.run_id) ?? t)
-  const adminRun = browsedRun ?? latestRun
-  // The API keeps whole plans for the admin. A facility's plan is what it still has to approve, send or
-  // receive: its transfers in the newest plan that involves it, then those of earlier plans.
-  const ownLive = transfers.filter((t) => LIVE_TRANSFER.has(t.status))
-  // A transfer they have just rejected stays too, so that another one's buttons do not take its place.
-  const ownShown = transfers.filter((t) => ownLive.includes(t) || (t.id === decidedId && t.status !== 'EXPIRED'))
-  const ownNewest = ownShown.reduce<TransferItem | null>((newest, t) => (newest && newest.id > t.id ? newest : t), null)
-  const ownRun: PlanView | null = ownNewest && {
-    id: ownNewest.run_id,
-    transfers: [
-      ...ownShown.filter((t) => t.run_id === ownNewest.run_id),
-      ...ownShown.filter((t) => t.run_id !== ownNewest.run_id),
-    ],
-  }
-  const plan: PlanView | null = isAdmin ? (adminRun ? { ...adminRun, transfers: withLiveStatus(adminRun) } : null) : ownRun
-  const planState = !isAdmin || adminRun !== undefined ? 'ready' : planFailed ? 'failed' : 'loading'
-  const mapTransfers = plan ? plan.transfers : transfers
-  const mapInstitutions = allInstitutions.filter(
-    (i) => isAdmin || i.id === actor.institutionId || mapTransfers.some((t) => t.source_id === i.id || t.destination_id === i.id),
-  )
-  // The plan opens on its first transfer, so the map and the detail pane always agree.
-  const activeTransferId = plan?.transfers.find((t) => t.id === selectedTransferId)?.id ?? plan?.transfers[0]?.id ?? null
-  // The health check only says which source is set up. A plan and its transfers say which one they used.
-  const planSource = (isAdmin ? plan?.routing_source : ownNewest?.routing_source) || undefined
-  const travelTimes =
-    isAdmin && plan && trafficRunIds.has(plan.id)
-      ? 'Simulated heavy traffic'
-      : (planSource ?? health?.routing_source) === 'google_live'
-        ? 'Live travel times'
-        : 'Estimated travel times'
-  // The dashboard counts a closed site's stock as free to share. Its own row does not, and nor does the planner.
-  const freeToShare = isAdmin ? undefined : institutions.find((i) => i.id === actor.institutionId)?.transferable_units
-  const openRequests = requests.filter((r) => r.quantity_outstanding > 0).length
+  const shownRun = browsedRun ?? latestRun
+  const plan = shownRun
+    ? { ...shownRun, transfers: shownRun.transfers.map((t) => transfers.find((l) => l.id === t.id && l.run_id === t.run_id) ?? t) }
+    : null
+  const planState = shownRun !== undefined ? 'ready' : planFailed ? 'failed' : 'loading'
   const toApprove = transfers.filter((t) => t.status === 'RECOMMENDED').length
-  const pipelineStats = {
-    stockUnits: inStock(),
-    projectedGaps: risks ? risks.data.projected_shortages.length : null,
-    horizonHours: risks?.hours ?? horizonHours,
-    planResult: !isAdmin
-      ? `${plural(ownLive.length, 'transfer')} ${actor.role === 'HOSPITAL' ? 'for' : 'from'} you`
-      : plan?.totals
-        ? `${plan.totals.fulfilled}/${plan.totals.requested} units matched`
-        : { ready: 'Not run yet', loading: 'Loading…', failed: 'Not available' }[planState],
-    solverLabel:
-      plan?.strategy && plan.solver_status
-        ? `${STRATEGY_SHORT[plan.strategy]}, ${codeLabel(plan.solver_status).toLowerCase()} result`
-        : null,
-    recommendedTransfers: toApprove,
-    openDonorAlerts: donorAlerts.length,
-    // The API's pending_transfers also counts approved transfers that have not been dispatched.
-    pendingApproval: toApprove,
+  const paused = networkSettings?.shadow_mode ?? false
+  const byDeadline = [...requests].sort((x, y) => parseUtc(x.required_by).getTime() - parseUtc(y.required_by).getTime())
+  // A new plan cannot help a facility that is closed or unlicensed.
+  const reachable = byDeadline.filter((r) => !closedReason(allInstitutions.find((i) => i.id === r.institution_id)))
+  const unplanned = isAdmin ? notPlanned(reachable, transfers, latestRun) : []
+  const noSource = donorAlerts.filter((x) => x.units_needed > 0)
+  const work: TransferContext = {
+    role: actor.role,
+    institutions: allInstitutions,
+    transfers,
+    requests,
+    approvalsPaused: paused,
+    trafficRuns: trafficRunIds,
+    ...actions,
   }
+  const list: RequestListProps = {
+    role: actor.role,
+    requests: byDeadline,
+    transfers,
+    alerts: donorAlerts,
+    institutions: allInstitutions,
+    latestRun: isAdmin ? latestRun : null,
+    trafficRuns: trafficRunIds,
+    newId: newRequestId,
+    // The API lets the hospital that asked, or the admin, close a call for donors.
+    onUpdateAlert: actor.role === 'BLOOD_BANK' ? undefined : handleUpdateDonorAlert,
+    onAskAgain: actor.role === 'BLOOD_BANK' ? undefined : askAgain,
+  }
+  const expiring = dashboard?.near_expiry_units ?? 0
+  const instName = (id: number) => allInstitutions.find((i) => i.id === id)?.name ?? `Facility #${id}`
+  const planButton = (
+    <PlanButton
+      hasPlan={latestRun !== null}
+      waiting={toApprove}
+      running={runningOpt}
+      solid={latestRun === null || unplanned.length > 0}
+      onRun={handleRunOptimization}
+    />
+  )
+  const customOptions = Object.entries(planOptions).some(([key, value]) => value !== DEFAULT_OPTIONS[key as keyof PlanOptions])
+  const pageText = !ready
+    ? ''
+    : page === 'home'
+      ? homeText(actor.role, requests, transfers, isAdmin ? latestRun : undefined)
+      : page === 'stock'
+        ? `${plural(inStock(), 'unit')} in stock. ${expiring.toLocaleString()} cleared ${expiring === 1 ? 'unit expires' : 'units expire'} within 72 hours.`
+        : PAGE_COPY[page].text
+  const largestShortage = risks?.data.projected_shortages
+    .filter((s) => FORECAST_COMPONENTS.includes(s.component))
+    .reduce<RisksResponse['projected_shortages'][number] | undefined>((most, s) => (most && most.projected_gap_units >= s.projected_gap_units ? most : s), undefined)
+  const forecast = (
+    <div className="bm-stack">
+      <RisksForecastView
+        showExpiring={isAdmin}
+        risks={risks?.data ?? null}
+        institutions={allInstitutions}
+        loadedHours={risks?.hours ?? horizonHours}
+        horizonHours={horizonHours}
+        onChangeHorizon={setHorizonHours}
+      />
+      <ForecastPanel actor={actor} institutions={allInstitutions} start={largestShortage} refreshKey={resetCount} />
+      {!isAdmin && (
+        <p>
+          <button type="button" className="bm-link min-h-6 pointer-coarse:min-h-11" onClick={openExpiring}>See your expiring stock</button>
+        </p>
+      )}
+    </div>
+  )
 
   return (
     <Layout
-      activeTab={activeTab}
-      onSelectTab={navigateToTab}
-      counts={
-        ready
-          ? {
-              requests: { value: openRequests, label: 'open' },
-              transfers: { value: toApprove, label: 'awaiting approval' },
-            }
-          : undefined
-      }
+      page={page}
+      onSelectPage={navigate}
+      waiting={ready ? waitingFor(actor.role, transfers) : 0}
+      hasRequests={ready && requests.length > 0}
       actor={actor}
       onChangeActor={changeActor}
       institutions={allInstitutions}
       health={health}
-      travelTimes={travelTimes}
       onResetDemo={handleResetDemo}
       resetting={resetting}
     >
-      <div>
+      <div className={['home', 'request', 'requests', 'settings', 'guide'].includes(page) ? 'bm-column' : ''}>
         <div className="bm-page-head">
           <div>
-            <h1 ref={headingRef} tabIndex={-1}>{PAGE_COPY[activeTab].title}</h1>
-            <p>
-              {activeTab === 'overview' && !isAdmin
-                ? `What your facility needs, what it can share, and the transfers planned ${actor.role === 'HOSPITAL' ? 'for' : 'from'} it.`
-                : PAGE_COPY[activeTab].description}
-            </p>
+            <h1 ref={headingRef} tabIndex={-1}>{title}</h1>
+            {pageText && <p>{pageText}</p>}
           </div>
-          {activeTab === 'overview' && (
+          {ready && page === 'home' && actor.role !== 'BLOOD_BANK' && (
             <div className="bm-page-actions">
-              <Button onClick={() => openPage('transfers')}>Review transfers</Button>
-              {/* The API lets hospitals and the network admin create requests, not blood banks. */}
-              {actor.role !== 'BLOOD_BANK' && (
-                <Button icon={<Plus size={16} aria-hidden="true" />} onClick={openNewRequest}>
-                  New request
+              {isAdmin ? (
+                planButton
+              ) : (
+                <Button variant={waitingFor(actor.role, transfers) > 0 ? 'secondary' : 'primary'} onClick={() => openPage('request')}>
+                  Request blood
                 </Button>
               )}
+              {isAdmin && customOptions && <p className="text-[13px] text-ink-2">Uses the options set under Planning.</p>}
+            </div>
+          )}
+          {ready && page === 'requests' && isAdmin && (
+            <div className="bm-page-actions">
+              <Button variant="primary" onClick={() => openPage('request')}>New request</Button>
             </div>
           )}
         </div>
 
-        {networkSettings?.shadow_mode && (
+        {paused && (
           <p className="bm-callout bm-callout-info mb-5" role="status">
             <FlaskConical size={16} aria-hidden="true" />
-            <span>Shadow mode is on. Plans are recorded for comparison, but no transfer can be approved.</span>
+            <span>
+              {isAdmin
+                ? 'Shadow mode is on. Plans are recorded for comparison, but no transfer can be approved.'
+                : actor.role === 'BLOOD_BANK'
+                  ? 'The network admin has paused approvals. You can look at transfers and reject them, but not approve them.'
+                  : 'The network admin has paused approvals, so new transfers have to wait.'}
+            </span>
           </p>
         )}
 
@@ -828,139 +847,159 @@ export default function App() {
           )
         ) : (
           <>
-            {activeTab === 'overview' && (
-              <OverviewView
-                dashboard={dashboard}
-                freeToShare={freeToShare}
-                inStock={inStock()}
-                expiringSoon={dashboard.near_expiry_units}
-                stock={unitsByGroup(inventory)}
-                pipeline={pipelineStats}
-                onNavigate={openPage}
-                onOpenGroup={openStockGroup}
-                plan={{
-                  role: actor.role,
-                  actorInstitutionId: actor.institutionId,
-                  institutions: allInstitutions,
-                  latestRun: plan,
-                  planState,
-                  onRetryPlan: () => void retry(),
-                  allTransfers: transfers,
-                  history: optHistory,
-                  running: runningOpt,
-                  onRunOptimization: handleRunOptimization,
-                  onSelectRunId: handleSelectRunId,
-                  onApproveTransfer: handleApproveTransfer,
-                  onRejectTransfer: handleRejectTransfer,
-                  selectedTransferId: activeTransferId,
-                  onSelectTransferId: setSelectedTransferId,
-                  approvalsPaused: networkSettings?.shadow_mode ?? false,
-                }}
-                map={{
-                  institutions: mapInstitutions,
-                  ownId: isAdmin ? undefined : actor.institutionId,
-                  transfers: mapTransfers,
-                  selectedTransferId: activeTransferId,
-                  onSelectTransfer: setSelectedTransferId,
-                }}
-                donors={{
-                  alerts: donorAlerts,
-                  institutions: allInstitutions,
-                  role: actor.role,
-                  actorInstitutionId: actor.institutionId,
-                  onUpdate: handleUpdateDonorAlert,
-                }}
-              />
+            {page === 'home' && (
+              <div className="bm-stack">
+                <FirstVisit key={actor.role} role={actor.role} />
+                {actor.role === 'HOSPITAL' && (
+                  <HospitalHome
+                    facility={institutions.find((i) => i.id === actor.institutionId)}
+                    work={work}
+                    list={list}
+                    expiring={expiring}
+                    onOpenExpiring={openExpiring}
+                  />
+                )}
+                {actor.role === 'BLOOD_BANK' && (
+                  <BankHome work={work} alerts={donorAlerts} expiring={expiring} onOpenExpiring={openExpiring} />
+                )}
+                {isAdmin && planState === 'failed' && (
+                  <div className="bm-callout bm-callout-warn bm-callout-action" role="alert">
+                    <span>The newest plan could not be loaded, so some figures may be missing.</span>
+                    <Button onClick={() => void retry()}>Try again</Button>
+                  </div>
+                )}
+                {isAdmin && (
+                  <AdminHome
+                    work={work}
+                    unplanned={unplanned}
+                    noSource={noSource}
+                    onOpenRequests={openMissing}
+                    empty={
+                      planState !== 'ready' ? null : (
+                        <div className="bm-panel">
+                          {latestRun ? (
+                            <EmptyState title="No transfer is waiting for approval">
+                              {latestRun.transfers.length > 0 ? 'Every proposed transfer has a decision.' : 'The current plan moves nothing.'}
+                            </EmptyState>
+                          ) : (
+                            <EmptyState title="No transfers yet">
+                              Choose Find transfers to match the open requests with stock across the network. Nothing moves
+                              until staff approve it.
+                            </EmptyState>
+                          )}
+                        </div>
+                      )
+                    }
+                  />
+                )}
+              </div>
             )}
 
-            {activeTab === 'inventory' && (
-              <div className="bm-stack">
-              <InventoryFeedPanel
-                key={`${actor.role}-${actor.institutionId}`}
+            {page === 'request' && (
+              <RequestForm
                 role={actor.role}
                 actorInstitutionId={actor.institutionId}
                 institutions={allInstitutions}
-                onSubmit={handleInventoryFeed}
+                start={formStart}
+                onSubmit={handleCreateRequest}
+                onCancel={() => openPage(isAdmin ? 'requests' : 'home')}
               />
+            )}
+
+            {page === 'requests' && (
+              <div className="bm-stack">
+                <RequestCards
+                  {...list}
+                  title="Open requests"
+                  startMissing={startMissing}
+                  empty={isAdmin ? 'When a hospital asks for blood, it appears here.' : 'Requests that the network admin makes for your site appear here.'}
+                />
+                <PastRequests {...list} />
+              </div>
+            )}
+
+            {page === 'stock' && (
               <InventoryView
                 role={actor.role}
                 actorInstitutionId={actor.institutionId}
                 institutions={allInstitutions}
                 batches={inventory}
+                transfers={transfers}
                 onCreateBatch={handleCreateBatch}
                 onPatchBatch={handlePatchBatch}
-                initialGroup={stockGroup}
-              />
-              </div>
-            )}
-
-            {activeTab === 'requests' && (
-              <RequestsView
-                role={actor.role}
-                actorInstitutionId={actor.institutionId}
-                institutions={allInstitutions}
-                requests={requests}
-                onCreateRequest={handleCreateRequest}
-                startWithForm={newRequest}
+                onSubmitFile={handleInventoryFeed}
+                startExpiring={startExpiring}
               />
             )}
 
-            {activeTab === 'transfers' && (
-              <TransfersQueueView
-                role={actor.role}
-                tab={queueTab}
-                onSelectTab={setQueueTab}
-                institutions={allInstitutions}
-                transfers={transfers}
-                ledger={ledger}
-                auditLogs={auditLogs}
-                approvalsPaused={networkSettings?.shadow_mode ?? false}
-                onApprove={handleApproveTransfer}
-                onReject={handleRejectTransfer}
-                onCancel={handleCancelTransfer}
-                onDispatch={handleDispatchTransfer}
-                onReceive={handleReceiveTransfer}
-              />
-            )}
-
-            {activeTab === 'risks' && (
+            {page === 'planning' && (
               <div className="bm-stack">
-              <ForecastPanel actor={actor} institutions={allInstitutions} refreshKey={resetCount} />
-              <RisksForecastView
-                risks={risks?.data ?? null}
-                institutions={allInstitutions}
-                loadedHours={risks?.hours ?? horizonHours}
-                horizonHours={horizonHours}
-                onChangeHorizon={setHorizonHours}
-              />
+                <PlanningTabs tab={planningTab} onSelect={setPlanningTab} />
+                {planningTab === 'plan' && (
+                  <>
+                    <WorkflowStages
+                      stats={{
+                        stockUnits: inStock(),
+                        shortages: risks ? risks.data.projected_shortages.length : null,
+                        hours: risks?.hours ?? horizonHours,
+                        plan: plan
+                          ? `${plan.totals.fulfilled} of ${plan.totals.requested} units matched`
+                          : { ready: 'Not made yet', loading: 'Loading…', failed: 'Not available' }[planState],
+                        donorCalls: donorAlerts.length,
+                        toApprove,
+                      }}
+                    />
+                    <CurrentPlan
+                      {...work}
+                      run={plan}
+                      planState={planState}
+                      onRetryPlan={() => void retry()}
+                      isEarlier={browsedRun !== null && browsedRun.id !== latestRun?.id}
+                      onBackToNewest={() => {
+                        browseSeq.current++
+                        setBrowsedRun(null)
+                        restoreFocus(() => headingRef.current)
+                      }}
+                      history={optHistory}
+                      onSelectRunId={(id) => void handleSelectRunId(id)}
+                      options={planOptions}
+                      onChangeOptions={setPlanOptions}
+                      planButton={planButton}
+                      selectedTransferId={selectedTransferId}
+                      onSelectTransferId={setSelectedTransferId}
+                    />
+                  </>
+                )}
+                {planningTab === 'forecast' && forecast}
+                {planningTab === 'disruption' && (
+                  <DisruptionView
+                    institutions={allInstitutions}
+                    // Someone else may have made a newer plan since.
+                    result={disruption && latestRun && latestRun.id !== disruption.after_run.id ? null : disruption}
+                    running={runningDisruption}
+                    onRun={handleRunDisruption}
+                  />
+                )}
+                {planningTab === 'twin' && (
+                  <DigitalTwinView result={twin} running={runningTwin} traffic={networkSettings?.traffic_multiplier} onRun={handleRunTwin} />
+                )}
+                {planningTab === 'compare' && (
+                  <CompareView
+                    benchmark={benchmark}
+                    running={runningBenchmark}
+                    onRun={handleRunBenchmark}
+                    onDownloadCsv={handleDownloadBenchmarkCsv}
+                  />
+                )}
               </div>
             )}
 
-            {activeTab === 'twin' && (
-              <DigitalTwinView
-                role={actor.role}
-                result={twin}
-                running={runningTwin}
-                settings={networkSettings}
-                onRun={handleRunTwin}
-                onUpdateSettings={handleUpdateSettings}
-              />
-            )}
-
-            {activeTab === 'benchmark' && (
-              <BenchmarkScenarioView
-                role={actor.role}
-                institutions={allInstitutions}
-                benchmark={benchmark}
-                // Someone else may have made a newer plan since.
-                disruption={disruption && latestRun && latestRun.id !== disruption.after_run.id ? null : disruption}
-                runningBenchmark={runningBenchmark}
-                runningDisruption={runningDisruption}
-                onRunBenchmark={handleRunBenchmark}
-                onRunDisruption={handleRunDisruption}
-                onDownloadCsv={handleDownloadBenchmarkCsv}
-              />
-            )}
+            {page === 'forecast' && forecast}
+            {page === 'past' && <PastTransfersPage work={work} />}
+            {page === 'fees' && <LedgerPanel ledger={ledger} instName={instName} />}
+            {page === 'activity' && <ActivityPanel logs={auditLogs} instName={instName} ownOnly={!isAdmin} />}
+            {page === 'settings' && <NetworkSettingsView settings={networkSettings} onUpdate={handleUpdateSettings} />}
+            {page === 'guide' && <GuidePage role={actor.role} />}
           </>
         )}
         <Toasts

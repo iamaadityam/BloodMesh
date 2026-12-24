@@ -25,3 +25,12 @@ export const minutes = (m: number) => {
 /** Compact remaining time: hours while it is urgent, days once it is not. */
 export const remaining = (hours: number) =>
   hours < 48 ? `${hours.toFixed(1)} h` : `${(hours / 24).toFixed(hours < 240 ? 1 : 0)} days`
+
+/** "today 18:40", "tomorrow 14:55" or "Dec 26, 14:00": a deadline as staff would say it. */
+export const byWhen = (date: Date) => {
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toDateString()
+  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  if (date.toDateString() === day(0)) return `today ${time}`
+  if (date.toDateString() === day(1)) return `tomorrow ${time}`
+  return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`
+}

@@ -24,8 +24,8 @@ export function AllocationBreakdown({ rows, strategy }: { rows: AllocationBreakd
 
   return (
     <Panel
-      title="Why this split?"
-      label="Allocation breakdown"
+      title="Split across blood banks"
+      label="Split across blood banks"
       note="Which facilities supply each request, and how each source compares."
       flush
       actions={

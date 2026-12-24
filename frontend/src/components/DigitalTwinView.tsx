@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import { Play } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { AXIS, CHART_GRID, STRATEGY_COLOR } from '../lib/chart'
 import { inr, plural } from '../lib/format'
 import { STRATEGY_SHORT } from '../lib/labels'
-import type { CompatMode, NetworkSettings, Role, Strategy, TwinKpi, TwinResponse, TwinScenario } from '../types/api'
+import type { CompatMode, Strategy, TwinKpi, TwinResponse, TwinScenario } from '../types/api'
+import { AdvancedOptions } from './ui/Advanced'
 import { Badge, DemoBadge } from './ui/Badge'
 import { Button } from './ui/Button'
 import { ChartKey, ChartTip } from './ui/ChartParts'
-import { Segments, Select } from './ui/Field'
+import { Field, Segments, Select } from './ui/Field'
 import { EmptyState, Panel } from './ui/Panel'
 import { TableWrap } from './ui/TableWrap'
 
@@ -59,70 +59,37 @@ const TIMELINE_LABEL: Record<TimelineSeries, string> = {
   unmet_units: 'Urgent units not met',
 }
 
-const STORAGE_NOTE: Record<string, string> = {
-  firestore: 'Saved in Firebase Firestore.',
-  memory: 'Kept in memory, so they reset when the server restarts.',
-}
-
 export function DigitalTwinView({
-  role,
   result,
   running,
-  settings,
+  traffic,
   onRun,
-  onUpdateSettings,
 }: {
-  role: Role
   result: TwinResponse | null
   running: boolean
-  settings: NetworkSettings | null
+  /** The traffic setting of the network, which also applies here. */
+  traffic?: number
   onRun: (p: { scenario: TwinScenario; seeds: number; horizon_hours: number; replan_hours: number; compat_mode: CompatMode }) => void
-  onUpdateSettings: (p: Partial<Omit<NetworkSettings, 'storage_backend'>>) => Promise<void>
 }) {
   const [scenario, setScenario] = useState<TwinScenario>('EMERGENCY_SURGE')
   const [seeds, setSeeds] = useState(2)
   const [horizon, setHorizon] = useState(72)
 
-  if (role !== 'NETWORK_ADMIN') {
-    return (
-      <Panel title="Network admin only">
-        <p className="text-ink-2">The digital twin simulates every facility at once, so only a network admin can use it.</p>
-      </Panel>
-    )
-  }
-
   return (
     <div className="bm-stack">
       <Panel
-        title="Choose a scenario"
-        note="Starts from current stock, then simulates demand, donations, travel and expiry hour by hour. Live stock and plans do not change."
+        title="Choose a difficult day"
+        note="Tries it on a copy of the network, hour by hour. Live stock and transfers do not change."
         ruled
         flush
         actions={
-          <>
-            <Select
-              auto
-              aria-label="Simulated runs"
-              value={seeds}
-              onValue={(v) => setSeeds(Number(v))}
-              options={[1, 2, 3, 5].map((n) => ({ value: n, label: plural(n, 'run') }))}
-            />
-            <Select
-              auto
-              aria-label="Simulated period"
-              value={horizon}
-              onValue={(v) => setHorizon(Number(v))}
-              options={[24, 48, 72].map((h) => ({ value: h, label: `${h} hours` }))}
-            />
-            <Button
-              variant="primary"
-              icon={<Play size={14} aria-hidden="true" />}
-              disabled={running}
-              onClick={() => onRun({ scenario, seeds, horizon_hours: horizon, replan_hours: 6, compat_mode: 'COMPATIBLE' })}
-            >
-              {running ? 'Running digital twin…' : 'Run digital twin'}
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            disabled={running}
+            onClick={() => onRun({ scenario, seeds, horizon_hours: horizon, replan_hours: 6, compat_mode: 'COMPATIBLE' })}
+          >
+            {running ? 'Running digital twin…' : 'Run digital twin'}
+          </Button>
         }
       >
         <div role="radiogroup" aria-label="Scenario" className="grid divide-y divide-rule lg:grid-cols-5 lg:divide-x lg:divide-y-0">
@@ -148,11 +115,25 @@ export function DigitalTwinView({
             </label>
           ))}
         </div>
+        <div className="border-t border-rule px-[18px] max-sm:px-4">
+          <AdvancedOptions>
+            <Field label="Simulated runs" htmlFor="twin-runs">
+              <Select id="twin-runs" value={seeds} onValue={(v) => setSeeds(Number(v))} options={[1, 2, 3, 5].map((n) => ({ value: n, label: plural(n, 'run') }))} />
+            </Field>
+            <Field label="Simulated period" htmlFor="twin-period">
+              <Select id="twin-period" value={horizon} onValue={(v) => setHorizon(Number(v))} options={[24, 48, 72].map((h) => ({ value: h, label: `${h} hours` }))} />
+            </Field>
+            {traffic != null && (
+              <p className="text-[13px] text-ink-2">
+                Traffic is set to {traffic === 1 ? 'normal' : `${traffic} times the normal travel time`}. Change it under More, Network settings.
+              </p>
+            )}
+          </AdvancedOptions>
+        </div>
       </Panel>
 
       <Results result={result} running={running} />
       {result && <Timeline result={result} />}
-      <SharedSettings settings={settings} onUpdate={onUpdateSettings} />
     </div>
   )
 }
@@ -178,7 +159,7 @@ function Results({ result, running }: { result: TwinResponse | null; running: bo
         <p role="status" className={`flex items-center gap-3 px-[18px] py-4 max-sm:px-4 ${result ? 'border-b border-rule bg-canvas' : ''}`}>
           <span className="bm-spinner" aria-hidden="true" />
           <span>
-            Simulating each strategy in turn. This can take a minute or more.
+            Simulating each planning method in turn. This can take a minute or more.
             {result && ' The figures below are from the previous run.'}
           </span>
         </p>
@@ -188,7 +169,7 @@ function Results({ result, running }: { result: TwinResponse | null; running: bo
       ) : (
         !running && (
           <EmptyState title="No results yet">
-            Choose a scenario above and run it to compare the strategies on wastage, urgent demand, delivery time, cost
+            Choose a scenario above and run it to compare the planning methods on wastage, urgent demand, delivery time, cost
             and use of stock close to expiry.
           </EmptyState>
         )
@@ -202,7 +183,7 @@ function KpiTable({ result }: { result: TwinResponse }) {
   const baseline = STRATEGY_SHORT[result.baseline]
   return (
     <>
-      <TableWrap label="Results for each strategy">
+      <TableWrap label="Results for each planning method">
         <table className="bm-table bm-table-stack">
           <thead>
             <tr>
@@ -336,7 +317,7 @@ function Timeline({ result }: { result: TwinResponse }) {
           <h3>{heading}</h3>
           <ChartKey items={strategies.map((s) => ({ label: STRATEGY_SHORT[s], color: STRATEGY_COLOR[s], line: true }))} />
         </div>
-        <div className="bm-chart" role="img" aria-label={`Line chart: ${heading}, one line per strategy. The table below lists the values.`}>
+        <div className="bm-chart" role="img" aria-label={`Line chart: ${heading}, one line per planning method. The table below lists the values.`}>
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={rows} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
               <CartesianGrid stroke={CHART_GRID} vertical={false} />
@@ -368,11 +349,11 @@ function Timeline({ result }: { result: TwinResponse }) {
         </div>
       </div>
       {checkpoints.length > 0 && (
-        <TableWrap label="Running totals for each strategy" className="border-t border-rule">
+        <TableWrap label="Running totals for each planning method" className="border-t border-rule">
           <table className="bm-table bm-table-stack">
             <thead>
               <tr>
-                <th>Strategy</th>
+                <th>Planning method</th>
                 {checkpoints.map((c) => <th key={c.hour} className="is-num">After {c.hour} h</th>)}
               </tr>
             </thead>
@@ -389,64 +370,6 @@ function Timeline({ result }: { result: TwinResponse }) {
           </table>
         </TableWrap>
       )}
-    </Panel>
-  )
-}
-
-function SharedSettings({
-  settings,
-  onUpdate,
-}: {
-  settings: NetworkSettings | null
-  onUpdate: (p: Partial<Omit<NetworkSettings, 'storage_backend'>>) => Promise<void>
-}) {
-  return (
-    <Panel
-      title="Network settings"
-      note={
-        settings
-          ? `Shared by everyone who uses the network. ${STORAGE_NOTE[settings.storage_backend] ?? `Saved in ${settings.storage_backend}.`}`
-          : 'The current settings have not loaded yet.'
-      }
-      ruled
-    >
-      <div className="grid divide-y divide-rule [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
-        <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 py-4">
-          <div className="min-w-0">
-            <h3 className="flex items-center gap-2">
-              Shadow mode {settings?.shadow_mode && <Badge tone="info">On</Badge>}
-            </h3>
-            <p className="max-w-[68ch] text-ink-2">When it is on, plans are recorded for comparison but no transfer can be approved.</p>
-          </div>
-          <label className="bm-check">
-            <input
-              type="checkbox"
-              checked={settings?.shadow_mode ?? false}
-              disabled={!settings}
-              onChange={(e) => void onUpdate({ shadow_mode: e.target.checked })}
-            />
-            Use shadow mode
-          </label>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 py-4">
-          <div className="min-w-0">
-            <h3>Traffic</h3>
-            <p className="max-w-[68ch] text-ink-2">
-              Lengthens the travel times used in new plans, benchmarks and digital twin runs.
-            </p>
-          </div>
-          <Segments
-            label="Traffic"
-            value={settings?.traffic_multiplier ?? null}
-            onValue={(m) => void onUpdate({ traffic_multiplier: m })}
-            options={[
-              { value: 1, label: 'Normal' },
-              { value: 1.5, label: '1.5 × normal' },
-              { value: 2, label: '2 × normal' },
-            ]}
-          />
-        </div>
-      </div>
     </Panel>
   )
 }
