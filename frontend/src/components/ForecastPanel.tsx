@@ -5,7 +5,7 @@ import { AXIS, CHART_GRID, CHART_INK, CHART_MUTED, COMPONENT_COLOR } from '../li
 import { plural, shortDate } from '../lib/format'
 import { BLOOD_GROUPS, COMPONENT_LABEL, FORECAST_COMPONENTS, type Tone } from '../lib/labels'
 import type { ActorContext, BloodGroup, ComponentType, ForecastResponse, InstitutionSummary } from '../types/api'
-import { Badge, DemoBadge } from './ui/Badge'
+import { Badge } from './ui/Badge'
 import { BloodGroupTag } from './ui/BloodGroupTag'
 import { ChartKey, ChartTip } from './ui/ChartParts'
 import { Field, Select } from './ui/Field'
@@ -78,7 +78,6 @@ export function ForecastPanel({
   return (
     <Panel
       title="Demand forecast"
-      tags={<DemoBadge />}
       note={`Units issued each day, and the forecast for the next ${HORIZON_DAYS} days.`}
       ruled
       actions={

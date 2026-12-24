@@ -1,10 +1,7 @@
-import { BLOOD_GROUPS, COMPONENTS, COMPONENT_LABEL } from '../lib/labels'
+import { BLOOD_GROUPS, COMPONENTS, COMPONENT_LABEL, aboClass } from '../lib/labels'
 import type { BloodGroup, UnitsByGroup } from '../types/api'
 
-/**
- * Stock for each blood group, drawn as eight bag labels: Rh-positive letters are solid, Rh-negative
- * letters are outlined over a reversed strip.
- */
+/** Stock for each blood group, drawn as eight bag labels in their label colours. Rh negative has a reversed strip. */
 export function StockBoard({ data }: { data: UnitsByGroup[] }) {
   // Leave out components that nobody in the network holds.
   const components = COMPONENTS.filter((c) => data.some((d) => d.component === c && d.units > 0))
@@ -19,9 +16,9 @@ export function StockBoard({ data }: { data: UnitsByGroup[] }) {
         const negative = group.endsWith('-')
         const rh = negative ? 'negative' : 'positive'
         return (
-          <li key={group} className={`bm-board-label ${negative ? 'is-negative' : ''}`}>
+          <li key={group} className={`bm-board-label ${aboClass(group)} ${negative ? 'is-negative' : ''}`}>
             <span className="bm-board-abo" aria-hidden="true">{group.slice(0, -1)}</span>
-            <span className="bm-board-rh" aria-hidden="true">Rh {rh}</span>
+            <span className="bm-board-rh" aria-hidden="true"><span>Rh </span>{rh}</span>
             <span className="sr-only">{group.slice(0, -1)} {rh}, </span>
             <span className="bm-board-units">
               {components.map((c) => (

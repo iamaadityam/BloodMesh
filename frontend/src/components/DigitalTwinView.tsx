@@ -5,7 +5,7 @@ import { inr, plural } from '../lib/format'
 import { STRATEGY_SHORT } from '../lib/labels'
 import type { CompatMode, Strategy, TwinKpi, TwinResponse, TwinScenario } from '../types/api'
 import { AdvancedOptions } from './ui/Advanced'
-import { Badge, DemoBadge } from './ui/Badge'
+import { Badge } from './ui/Badge'
 import { Button } from './ui/Button'
 import { ChartKey, ChartTip } from './ui/ChartParts'
 import { Field, Segments, Select } from './ui/Field'
@@ -92,21 +92,15 @@ export function DigitalTwinView({
           </Button>
         }
       >
-        <div role="radiogroup" aria-label="Scenario" className="grid divide-y divide-rule lg:grid-cols-5 lg:divide-x lg:divide-y-0">
+        <div role="radiogroup" aria-label="Scenario" className="bm-choices bm-choices-days">
           {SCENARIOS.map((s) => (
-            <label
-              key={s.id}
-              className={`flex cursor-pointer items-start gap-2.5 px-[18px] py-3 max-sm:px-4 ${
-                s.id === scenario ? 'bg-select-tint shadow-[inset_4px_0_0_var(--color-select)]' : 'hover:bg-canvas'
-              }`}
-            >
+            <label key={s.id}>
               <input
                 type="radio"
                 name="twin-scenario"
                 value={s.id}
                 checked={s.id === scenario}
                 onChange={() => setScenario(s.id)}
-                className="mt-[3px] size-4 flex-none accent-select"
               />
               <span className="min-w-0">
                 <span className="block font-semibold">{s.title}</span>
@@ -115,7 +109,7 @@ export function DigitalTwinView({
             </label>
           ))}
         </div>
-        <div className="border-t border-rule px-[18px] max-sm:px-4">
+        <div className="bm-pad">
           <AdvancedOptions>
             <Field label="Simulated runs" htmlFor="twin-runs">
               <Select id="twin-runs" value={seeds} onValue={(v) => setSeeds(Number(v))} options={[1, 2, 3, 5].map((n) => ({ value: n, label: plural(n, 'run') }))} />
@@ -145,7 +139,6 @@ function Results({ result, running }: { result: TwinResponse | null; running: bo
   return (
     <Panel
       title={title ? `Results: ${title.toLowerCase()}` : 'Results'}
-      tags={<DemoBadge />}
       note={
         result &&
         `Simulated, not measured. Each figure ${
@@ -156,7 +149,7 @@ function Results({ result, running }: { result: TwinResponse | null; running: bo
       flush
     >
       {running && (
-        <p role="status" className={`flex items-center gap-3 px-[18px] py-4 max-sm:px-4 ${result ? 'border-b border-rule bg-canvas' : ''}`}>
+        <p role="status" className={`flex items-center gap-3 bm-pad py-4 ${result ? 'border-b border-rule bg-canvas' : ''}`}>
           <span className="bm-spinner" aria-hidden="true" />
           <span>
             Simulating each planning method in turn. This can take a minute or more.
@@ -293,7 +286,6 @@ function Timeline({ result }: { result: TwinResponse }) {
   return (
     <Panel
       title="How it unfolds"
-      tags={<DemoBadge />}
       note={
         <>
           {result.seeds === 1
@@ -312,7 +304,7 @@ function Timeline({ result }: { result: TwinResponse }) {
         />
       }
     >
-      <div className="px-[18px] pb-4 max-sm:px-4">
+      <div className="bm-pad pb-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5">
           <h3>{heading}</h3>
           <ChartKey items={strategies.map((s) => ({ label: STRATEGY_SHORT[s], color: STRATEGY_COLOR[s], line: true }))} />

@@ -105,7 +105,6 @@ describe('BloodMesh Frontend Components', () => {
     )
 
     expect(screen.getByRole('heading', { name: 'To approve' })).toBeInTheDocument()
-    expect(screen.getByText('DEMO DATA')).toBeInTheDocument()
     expect(screen.getByText('The safety check passed')).toBeInTheDocument()
     expect(
       screen.getByText(

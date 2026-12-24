@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Inbox, type LucideIcon } from 'lucide-react'
 
 interface PanelProps {
   title: ReactNode
@@ -37,9 +38,10 @@ export function Panel({ title, tags, note, actions, label, ruled, flush, classNa
   )
 }
 
-export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+export function EmptyState({ title, children, action, icon: Icon = Inbox }: { title: string; children?: ReactNode; action?: ReactNode; icon?: LucideIcon }) {
   return (
     <div className="bm-empty">
+      <Icon size={30} strokeWidth={1.5} aria-hidden="true" />
       <strong>{title}</strong>
       {children && <p>{children}</p>}
       {action}

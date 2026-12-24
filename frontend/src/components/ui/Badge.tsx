@@ -5,11 +5,7 @@ export function Badge({ children, tone = 'neutral', className = '' }: { children
   return <span className={`bm-badge bm-badge-${tone} ${className}`}>{children}</span>
 }
 
-/** Marks a panel whose figures are synthetic. */
-export function DemoBadge() {
-  return (
-    <Badge>
-      <span className="bm-constant">DEMO DATA</span>
-    </Badge>
-  )
+/** How many entries a list holds, beside its title. */
+export function Count({ children }: { children: number }) {
+  return <span className="bm-count">{children.toLocaleString()}</span>
 }

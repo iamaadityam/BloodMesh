@@ -1,10 +1,11 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { restoreFocus } from '../lib/dom'
 import { URGENCY_LABEL, URGENCY_TONE, TRANSFER_LABEL, TRANSFER_TONE } from '../lib/labels'
 import { coSuppliersOf, deadlineOf, isTooLate, urgencyOf } from '../lib/tasks'
 import type { BloodRequest, InstitutionSummary, Role, Settlement, TransferItem, Urgency } from '../types/api'
 import { TransferDecision, TransferDetails, TransferFacts } from './TransferCheck'
-import { Badge, DemoBadge } from './ui/Badge'
+import { Badge, Count } from './ui/Badge'
 import { BloodUnits } from './ui/BloodGroupTag'
 import { Button } from './ui/Button'
 import { ConfirmButton } from './ui/Confirm'
@@ -78,7 +79,7 @@ export function TransferPanel({
   }
 
   return (
-    <Panel title={title} label={title} tags={<><Badge tone="ink">{tasks.length}</Badge><DemoBadge /></>} note={note} ruled flush>
+    <Panel title={title} label={title} tags={<Count>{tasks.length}</Count>} note={note} ruled flush>
       <ul ref={listRef}>
         {tasks.slice(0, limit).map((t) => (
           <TransferCard
@@ -123,12 +124,12 @@ function TransferCard({
 
   return (
     <li>
-      <article aria-label={`Transfer ${t.id}`} className="bm-task">
+      <article aria-label={`Transfer ${t.id}`} className={`bm-task ${open ? 'is-open' : ''}`}>
         <h3>
           <button type="button" className="bm-task-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
             <span className="bm-task-title">
               <BloodUnits group={t.blood_group} component={t.component} units={t.quantity} />
-              <span>
+              <span className="bm-task-route">
                 {role !== 'BLOOD_BANK' && `from ${instName(t.source_id)} `}
                 {role !== 'HOSPITAL' && `to ${instName(t.destination_id)}`}
               </span>
@@ -136,7 +137,10 @@ function TransferCard({
             <span className="bm-task-tags">
               {showStatus ? <Badge tone={TRANSFER_TONE[t.status]}>{TRANSFER_LABEL[t.status]}</Badge> : <Exceptions transfer={t} urgency={urgencyOf(t, requests)} tooLate={isTooLate(t, requests)} />}
             </span>
-            <span className="bm-task-open">{open ? 'Close' : t.status === 'RECOMMENDED' && role !== 'HOSPITAL' ? 'Review' : 'Open'}</span>
+            <span className="bm-task-open">
+              {open ? 'Close' : t.status === 'RECOMMENDED' && role !== 'HOSPITAL' ? 'Review' : 'Open'}
+              <ChevronDown size={15} aria-hidden="true" />
+            </span>
           </button>
         </h3>
         <div id={bodyId} className="bm-task-body" hidden={!open}>
@@ -195,9 +199,11 @@ export function TransferBody({
 
   return (
     <>
-      <TransferFacts transfer={t} role={role} deadline={waiting ? deadlineOf(t, requests) : null} tooLate={tooLate} trafficRuns={trafficRuns} />
+      <div className="bm-task-facts">
+        <TransferFacts transfer={t} role={role} deadline={waiting ? deadlineOf(t, requests) : null} tooLate={tooLate} trafficRuns={trafficRuns} />
+      </div>
       {/* Keyed by status, so a new status gets new buttons. Reusing them would leave focus on the next action. */}
-      <div key={t.status} role="group" aria-label={`Actions for transfer ${t.id}`}>
+      <div key={t.status} role="group" aria-label={`Actions for transfer ${t.id}`} className="bm-task-step">
         {t.status === 'RECOMMENDED' && canSend && (
           <TransferDecision
             transfer={t}

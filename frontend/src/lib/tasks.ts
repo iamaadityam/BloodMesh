@@ -87,6 +87,27 @@ export const needOf = (requests: BloodRequest[], transfers: TransferItem[]) => {
   return { requests: open.length, needed, proposed: Math.min(proposed, needed), missing: Math.max(0, needed - proposed) }
 }
 
+export interface Coverage {
+  requests: number
+  asked: number
+  received: number
+  /** In transfers that are approved or on the way. */
+  confirmed: number
+  /** In transfers that nobody has approved yet. */
+  proposed: number
+  /** Everything else that was asked for. */
+  open: number
+}
+
+/** Where the units of the open requests stand. A request whose deadline has passed is not among them. */
+export const coverageOf = (requests: BloodRequest[], transfers: TransferItem[]): Coverage => {
+  const listed = requests.filter((r) => !isPast(r, transfers) && !isOverdue(r))
+  const asked = listed.reduce((sum, r) => sum + r.quantity_requested, 0)
+  const received = listed.reduce((sum, r) => sum + Math.min(r.quantity_fulfilled, r.quantity_requested), 0)
+  const { needed, proposed, missing } = needOf(listed, transfers)
+  return { requests: listed.length, asked, received, confirmed: Math.max(0, asked - received - needed), proposed, open: missing }
+}
+
 /** Open requests that the newest plan has not looked at, or whose proposed transfers were all turned down. */
 export const notPlanned = (requests: BloodRequest[], transfers: TransferItem[], latest: OptimizationRunPayload | null | undefined) => {
   // This method covers requests from their own shelves and does not list them.
@@ -192,3 +213,43 @@ const PAST = new Set<TransferStatus>(['RECEIVED', 'REJECTED', 'CANCELLED', 'EXPI
 
 /** Transfers that need nobody any more, newest first. */
 export const pastTransfers = (transfers: TransferItem[]) => transfers.filter((t) => PAST.has(t.status)).sort((a, b) => b.id - a.id)
+
+export interface UnitPart {
+  kind: 'received' | 'confirmed' | 'proposed' | 'open' | 'rest'
+  units: number
+  /** Left out where the card already says it. */
+  label?: string
+}
+
+/** Where the units of one request stand, each unit counted once. */
+export const partsOf = (
+  r: BloodRequest,
+  transfers: TransferItem[],
+  alert: DonorAlert | undefined,
+  /** Someone looked for stock, so units outside every transfer have no source. Otherwise that is not known yet. */
+  searched: boolean,
+): UnitPart[] => {
+  let left = r.quantity_requested
+  const take = (units: number) => {
+    const taken = Math.max(0, Math.min(left, units))
+    left -= taken
+    return taken
+  }
+  const { missing, proposed, atMost } = coverOf(r, transfers, alert)
+  const overdue = isOverdue(r)
+  const late = lateUnits(r, transfers)
+  // An approved transfer that can no longer arrive in time is among the late units.
+  const stuck = liveFor(r, transfers).filter((t) => t.status === 'APPROVED' && isTooLate(t, [r])).reduce((sum, t) => sum + t.quantity, 0)
+  const received = take(r.quantity_fulfilled)
+  const open = take(late + (overdue || !searched ? 0 : (missing ?? 0)))
+  const confirmed = take(r.quantity_requested - r.quantity_fulfilled - r.quantity_outstanding - stuck)
+  const waiting = overdue ? 0 : take(proposed)
+  const parts: UnitPart[] = [
+    { kind: 'received', units: received },
+    { kind: 'confirmed', units: confirmed, label: `${confirmed} approved or on the way` },
+    { kind: 'proposed', units: waiting, label: `${atMost ? 'up to ' : ''}${waiting} waiting for approval` },
+    { kind: 'open', units: open, label: `${open} ${late > 0 ? 'missing or too late' : 'without a source'}` },
+    { kind: 'rest', units: left },
+  ]
+  return parts.filter((p) => p.units > 0)
+}

@@ -4,7 +4,6 @@ import { COMPONENT_LABEL, TRANSFER_LABEL, codeLabel } from '../lib/labels'
 import { pastTransfers } from '../lib/tasks'
 import type { AuditLogEntry, LedgerResponse, TransferStatus } from '../types/api'
 import { TransferPanel, type TransferContext } from './TransferTasks'
-import { DemoBadge } from './ui/Badge'
 import { Button } from './ui/Button'
 import { Select } from './ui/Field'
 import { EmptyState, Panel } from './ui/Panel'
@@ -29,6 +28,7 @@ export function PastTransfersPage({ work }: { work: TransferContext }) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Select
         auto
+        className="justify-self-start"
         aria-label="Show"
         value={status}
         onValue={(v) => setStatus(v as TransferStatus | '')}
@@ -50,7 +50,6 @@ export function LedgerPanel({ ledger, instName }: { ledger: LedgerResponse | nul
   return (
     <Panel
       title="Fees and credits between facilities"
-      tags={<DemoBadge />}
       note="Recorded when a transfer is approved, and removed if it is cancelled. Units are owed back to the facility that supplied them."
       flush
     >
@@ -151,7 +150,6 @@ export function ActivityPanel({ logs, instName, ownOnly }: { logs: AuditLogEntry
   return (
     <Panel
       title="Recent activity"
-      tags={<DemoBadge />}
       note={
         ownOnly
           ? 'This lists your own team’s actions, not those of the network admin or other facilities.'

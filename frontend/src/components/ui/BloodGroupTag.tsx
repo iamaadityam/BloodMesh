@@ -1,9 +1,9 @@
-import { COMPONENT_LABEL } from '../../lib/labels'
+import { COMPONENT_LABEL, aboClass } from '../../lib/labels'
 import type { BloodGroup, ComponentType } from '../../types/api'
 
 /**
- * A blood group set like a printed bag label: Rh positive is solid ink on white, Rh negative is
- * reversed, so the two cannot be confused at a glance.
+ * A blood group set like a bag label: the letter on its label colour, then the Rh sign. A negative sign
+ * is white on ink, so O− and O+ cannot be confused at a glance or without colour.
  */
 export function BloodGroupTag({ group }: { group: BloodGroup }) {
   const negative = group.endsWith('-')
@@ -11,9 +11,10 @@ export function BloodGroupTag({ group }: { group: BloodGroup }) {
     <span
       role="img"
       aria-label={`${group.slice(0, -1)} ${negative ? 'negative' : 'positive'}`}
-      className={`bm-group ${negative ? 'is-negative' : ''}`}
+      className={`bm-group ${aboClass(group)} ${negative ? 'is-negative' : ''}`}
     >
-      <span aria-hidden="true">{group.replace('-', '−')}</span>
+      <span aria-hidden="true">{group.slice(0, -1)}</span>
+      <span aria-hidden="true">{negative ? '−' : '+'}</span>
     </span>
   )
 }

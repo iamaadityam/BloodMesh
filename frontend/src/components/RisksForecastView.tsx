@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { plural, remaining } from '../lib/format'
 import type { ExpiringRiskItem, InstitutionSummary, ProjectedShortageItem, RisksResponse } from '../types/api'
-import { Badge, DemoBadge } from './ui/Badge'
+import { Badge } from './ui/Badge'
 import { BloodUnits } from './ui/BloodGroupTag'
 import { Button } from './ui/Button'
 import { Select } from './ui/Field'
@@ -28,7 +28,7 @@ export function RisksForecastView({ showExpiring, risks, institutions, loadedHou
   const facility = (id: number) => institutions.find((i) => i.id === id)?.name ?? `Facility #${id}`
 
   return (
-    <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-5 sm:gap-7 ${showExpiring ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : ''}`}>
+    <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-5 ${showExpiring ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : ''}`}>
       <Shortages
         rows={risks?.projected_shortages ?? null}
         facility={facility}
@@ -60,7 +60,6 @@ function Shortages({
   return (
     <Panel
       title="Likely shortages"
-      tags={<DemoBadge />}
       note="Forecast demand plus each facility’s reserve, less its cleared units that are not reserved for a transfer. Largest first."
       flush
       actions={
@@ -84,12 +83,12 @@ function Shortages({
         </EmptyState>
       ) : (
         <>
-          <p className="px-[18px] pb-3 max-sm:px-4" aria-live="polite">
+          <p className="bm-pad pb-3" aria-live="polite">
             <strong>{plural(rows.length, 'likely shortage')}</strong> in the next {hours} hours,{' '}
             {plural(units, 'unit')} in total.
           </p>
           <TableWrap label="Likely shortages">
-            <table className="bm-table bm-table-stack">
+            <table className="bm-table bm-table-stack bm-batches">
               <thead>
                 <tr>
                   <th>Facility</th>
@@ -125,7 +124,6 @@ function Expiring({ rows, facility, hours }: { rows: ExpiringRiskItem[] | null; 
   return (
     <Panel
       title="Expiring stock"
-      tags={<DemoBadge />}
       note="Use or move the soonest first. Lists units that are cleared for use and not reserved for a transfer."
       flush
     >
@@ -139,12 +137,12 @@ function Expiring({ rows, facility, hours }: { rows: ExpiringRiskItem[] | null; 
         </EmptyState>
       ) : (
         <>
-          <p className="px-[18px] pb-3 max-sm:px-4">
+          <p className="bm-pad pb-3">
             <strong>{plural(rows.length, 'batch', 'batches')}</strong> {rows.length === 1 ? 'expires' : 'expire'} in the next{' '}
             {hours} hours, {plural(units, 'unit')} in total. {urgentSummary(soonest, hours)}
           </p>
           <TableWrap label="Expiring stock">
-            <table className="bm-table bm-table-stack">
+            <table className="bm-table bm-table-stack bm-batches">
               <thead>
                 <tr>
                   <th>Facility</th>

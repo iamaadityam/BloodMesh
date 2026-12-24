@@ -156,7 +156,7 @@ export function RequestForm({
         </Field>
       </div>
 
-      <fieldset className="bm-choices">
+      <fieldset className="bm-choices bm-choices-row">
         <legend>How soon?</legend>
         {SOON.map((s, i) => (
           <label key={s.label} className={preset === s ? 'is-chosen' : ''}>

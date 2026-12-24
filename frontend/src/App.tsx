@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FlaskConical } from 'lucide-react'
+import { CircleCheck, FlaskConical, Route } from 'lucide-react'
 import { api, ApiError } from './api/client'
 import { CurrentPlan, WorkflowStages } from './components/CurrentPlan'
 import { DigitalTwinView } from './components/DigitalTwinView'
 import type { UpdateAlert } from './components/DonorCall'
 import { ForecastPanel } from './components/ForecastPanel'
 import { AdminHome, BankHome, HospitalHome } from './components/Homes'
-import { FirstVisit, GuidePage } from './components/HowItWorks'
+import { FirstVisit, GuidePage, Steps } from './components/HowItWorks'
 import { InventoryView, type BatchChange, type NewBatch } from './components/InventoryView'
 import { Layout } from './components/Layout'
+import { CoverCard, ReadyStock } from './components/Overview'
 import { NetworkSettingsView } from './components/NetworkSettingsView'
 import { PlanButton } from './components/PlanButton'
 import { PlanningTabs } from './components/PlanningTabs'
@@ -19,14 +20,14 @@ import { RisksForecastView } from './components/RisksForecastView'
 import { CompareView, DisruptionView } from './components/TestViews'
 import type { TransferContext } from './components/TransferTasks'
 import { Button } from './components/ui/Button'
-import { EmptyState } from './components/ui/Panel'
+import { EmptyState, Panel } from './components/ui/Panel'
 import { Toasts } from './components/ui/Toasts'
 import { restoreFocus } from './lib/dom'
 import { parseUtc, plural } from './lib/format'
 import { FORECAST_COMPONENTS, LIVE_TRANSFER, bloodText, refusalText } from './lib/labels'
 import { PAGE_COPY, canOpen, type Page, type PlanningTab } from './lib/pages'
 import { DEFAULT_OPTIONS, type PlanOptions } from './lib/plan'
-import { closedReason, homeText, notPlanned, waitingFor } from './lib/tasks'
+import { closedReason, coverageOf, homeText, notPlanned, waitingFor } from './lib/tasks'
 import type {
   ActorContext,
   AuditLogEntry,
@@ -789,7 +790,7 @@ export default function App() {
       onResetDemo={handleResetDemo}
       resetting={resetting}
     >
-      <div className={['home', 'request', 'requests', 'settings', 'guide'].includes(page) ? 'bm-column' : ''}>
+      <div className="bm-page">
         <div className="bm-page-head">
           <div>
             <h1 ref={headingRef} tabIndex={-1}>{title}</h1>
@@ -837,11 +838,18 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <div className="bm-loading" role="status">
-              <span className="bm-spinner" aria-hidden="true" />
-              <div>
-                <strong>{loadedActor ? 'Changing the view' : 'Connecting to the demo network'}</strong>
-                <p>Loading facilities, stock and requests…</p>
+            <div className="bm-stack">
+              <div className="bm-loading" role="status">
+                <span className="bm-spinner" aria-hidden="true" />
+                <div>
+                  <strong>{loadedActor ? 'Changing the view' : 'Connecting to the demo network'}</strong>
+                  <p>Loading facilities, stock and requests…</p>
+                </div>
+              </div>
+              {/* The shape of the page that is coming. */}
+              <div className="bm-split" aria-hidden="true">
+                <div className="bm-skeleton"><i /><i /><i /><i /></div>
+                <div className="bm-skeleton"><i /><i /><i /></div>
               </div>
             </div>
           )
@@ -850,60 +858,84 @@ export default function App() {
             {page === 'home' && (
               <div className="bm-stack">
                 <FirstVisit key={actor.role} role={actor.role} />
-                {actor.role === 'HOSPITAL' && (
-                  <HospitalHome
-                    facility={institutions.find((i) => i.id === actor.institutionId)}
-                    work={work}
-                    list={list}
-                    expiring={expiring}
-                    onOpenExpiring={openExpiring}
-                  />
-                )}
-                {actor.role === 'BLOOD_BANK' && (
-                  <BankHome work={work} alerts={donorAlerts} expiring={expiring} onOpenExpiring={openExpiring} />
-                )}
-                {isAdmin && planState === 'failed' && (
-                  <div className="bm-callout bm-callout-warn bm-callout-action" role="alert">
-                    <span>The newest plan could not be loaded, so some figures may be missing.</span>
-                    <Button onClick={() => void retry()}>Try again</Button>
+                <div className="bm-split">
+                  <div className="bm-stack">
+                    {actor.role === 'HOSPITAL' && (
+                      <HospitalHome
+                        facility={institutions.find((i) => i.id === actor.institutionId)}
+                        work={work}
+                        list={list}
+                      />
+                    )}
+                    {actor.role === 'BLOOD_BANK' && (
+                      <BankHome work={work} alerts={donorAlerts} />
+                    )}
+                    {isAdmin && planState === 'failed' && (
+                      <div className="bm-callout bm-callout-warn bm-callout-action" role="alert">
+                        <span>The newest plan could not be loaded, so some figures may be missing.</span>
+                        <Button onClick={() => void retry()}>Try again</Button>
+                      </div>
+                    )}
+                    {isAdmin && (
+                      <AdminHome
+                        work={work}
+                        unplanned={unplanned}
+                        noSource={noSource}
+                        onOpenRequests={openMissing}
+                        empty={
+                          planState !== 'ready' ? null : (
+                            <div className="bm-panel">
+                              {latestRun ? (
+                                <EmptyState title="No transfer is waiting for approval" icon={CircleCheck}>
+                                  {latestRun.transfers.length > 0 ? 'Every proposed transfer has a decision.' : 'The current plan moves nothing.'}
+                                </EmptyState>
+                              ) : (
+                                <EmptyState title="No transfers yet" icon={Route}>
+                                  Choose Find transfers to match the open requests with stock across the network. Nothing moves
+                                  until staff approve it.
+                                </EmptyState>
+                              )}
+                            </div>
+                          )
+                        }
+                      />
+                    )}
                   </div>
-                )}
-                {isAdmin && (
-                  <AdminHome
-                    work={work}
-                    unplanned={unplanned}
-                    noSource={noSource}
-                    onOpenRequests={openMissing}
-                    empty={
-                      planState !== 'ready' ? null : (
-                        <div className="bm-panel">
-                          {latestRun ? (
-                            <EmptyState title="No transfer is waiting for approval">
-                              {latestRun.transfers.length > 0 ? 'Every proposed transfer has a decision.' : 'The current plan moves nothing.'}
-                            </EmptyState>
-                          ) : (
-                            <EmptyState title="No transfers yet">
-                              Choose Find transfers to match the open requests with stock across the network. Nothing moves
-                              until staff approve it.
-                            </EmptyState>
-                          )}
-                        </div>
-                      )
-                    }
-                  />
-                )}
+                  <aside className="bm-stack" aria-label="At a glance">
+                    {actor.role !== 'BLOOD_BANK' && (!isAdmin || planState === 'ready') && (
+                      <CoverCard
+                        cover={coverageOf(requests, transfers)}
+                        openLabel={isAdmin && latestRun === null ? 'Not planned yet' : isAdmin && latestRun?.strategy === 'INDEPENDENT' ? 'Not in a transfer' : 'No source yet'}
+                        openIsGap={!isAdmin || (latestRun != null && latestRun.strategy !== 'INDEPENDENT')}
+                      />
+                    )}
+                    <ReadyStock
+                      batches={inventory}
+                      title={isAdmin ? 'Ready across the network' : 'Ready on your shelf'}
+                      expiring={expiring}
+                      onOpenExpiring={isAdmin ? undefined : openExpiring}
+                    />
+                  </aside>
+                </div>
               </div>
             )}
 
             {page === 'request' && (
-              <RequestForm
-                role={actor.role}
-                actorInstitutionId={actor.institutionId}
-                institutions={allInstitutions}
-                start={formStart}
-                onSubmit={handleCreateRequest}
-                onCancel={() => openPage(isAdmin ? 'requests' : 'home')}
-              />
+              <div className="bm-split">
+                <RequestForm
+                  role={actor.role}
+                  actorInstitutionId={actor.institutionId}
+                  institutions={allInstitutions}
+                  start={formStart}
+                  onSubmit={handleCreateRequest}
+                  onCancel={() => openPage(isAdmin ? 'requests' : 'home')}
+                />
+                <aside>
+                  <Panel title="What happens next">
+                    <Steps role={actor.role} from={1} upright />
+                  </Panel>
+                </aside>
+              </div>
             )}
 
             {page === 'requests' && (

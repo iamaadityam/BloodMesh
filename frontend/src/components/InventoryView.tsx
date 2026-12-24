@@ -25,7 +25,7 @@ import type {
 } from '../types/api'
 import { StockFile } from './StockFile'
 import { StockBoard } from './StockBoard'
-import { Badge, DemoBadge } from './ui/Badge'
+import { Badge } from './ui/Badge'
 import { BloodUnits } from './ui/BloodGroupTag'
 import { Button } from './ui/Button'
 import { Field, Select } from './ui/Field'
@@ -139,7 +139,6 @@ export function InventoryView({
     <div className="bm-stack bm-stock">
       <Panel
         title="Batches"
-        tags={<DemoBadge />}
         note={role === 'HOSPITAL' && 'If a plan takes units from your hospital, the network admin handles that transfer.'}
         flush
         actions={
@@ -244,7 +243,7 @@ export function InventoryView({
             ) : (
               <>
                 <TableWrap label="Stock batches" className="border-t border-rule">
-                  <table className="bm-table bm-table-stack">
+                  <table className="bm-table bm-table-stack bm-batches">
                     <thead>
                       <tr>
                         <th>Blood</th>

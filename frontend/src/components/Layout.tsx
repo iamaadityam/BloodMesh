@@ -1,5 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown } from 'lucide-react'
+import {
+  ChartSpline,
+  ChevronDown,
+  CircleHelp,
+  ClipboardList,
+  Droplets,
+  Ellipsis,
+  History,
+  House,
+  ReceiptIndianRupee,
+  Route,
+  ScrollText,
+  SlidersHorizontal,
+  type LucideIcon,
+} from 'lucide-react'
 import { menuEntry, menuFor, type Page, type PageLink } from '../lib/pages'
 import type { ActorContext, HealthResponse, InstitutionSummary, Role } from '../types/api'
 import { ConfirmButton } from './ui/Confirm'
@@ -20,16 +34,33 @@ interface LayoutProps {
   children: ReactNode
 }
 
+const PAGE_ICON: Partial<Record<Page, LucideIcon>> = {
+  home: House,
+  requests: ClipboardList,
+  stock: Droplets,
+  planning: Route,
+  forecast: ChartSpline,
+  past: History,
+  fees: ReceiptIndianRupee,
+  activity: ScrollText,
+  settings: SlidersHorizontal,
+  guide: CircleHelp,
+}
+
+function PageIcon({ page }: { page: Page }) {
+  const Icon = PAGE_ICON[page]
+  return Icon ? <Icon size={18} strokeWidth={1.9} aria-hidden="true" /> : null
+}
+
 function Wordmark() {
   return (
     <span className="bm-wordmark">
       {/* Two facilities joined through a drop: supply moving across the mesh. */}
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M12 2.2c3.7 4.3 6.4 7.7 6.4 11.4a6.4 6.4 0 0 1-12.8 0C5.6 9.9 8.3 6.5 12 2.2Z" fill="#fff" />
-        <path d="M2 20.5 9.2 14m5.6 0L22 20.5M9.2 14h5.6" stroke="#fff" strokeWidth="1.6" />
-        <path d="M9.2 14h5.6" stroke="#0b1f3a" strokeWidth="1.6" />
-        <circle cx="9.2" cy="14" r="1.7" fill="#0b1f3a" />
-        <circle cx="14.8" cy="14" r="1.7" fill="#0b1f3a" />
+        <path d="M12 1.6c4.4 5 7.6 8.8 7.6 12.9a7.6 7.6 0 0 1-15.2 0C4.4 10.4 7.6 6.6 12 1.6Z" fill="#ee4256" />
+        <path d="m9.2 17 5.6-4.8" stroke="#fff" strokeWidth="1.7" />
+        <circle cx="9.2" cy="17" r="2" fill="#fff" />
+        <circle cx="14.8" cy="12.2" r="2" fill="#fff" />
       </svg>
       BloodMesh
     </span>
@@ -59,6 +90,8 @@ export function Layout({ page, onSelectPage, waiting = 0, hasRequests, actor, on
 
       <header className="bm-masthead">
         <Wordmark />
+        {/* Every figure in the app is synthetic, so this stays on screen on every page. */}
+        <span className="bm-demo">Demo data</span>
 
         <nav className="bm-nav" aria-label="Pages">
           {main.map((item) => {
@@ -71,6 +104,7 @@ export function Layout({ page, onSelectPage, waiting = 0, hasRequests, actor, on
                 className={`bm-nav-item ${active ? 'is-active' : ''}`}
                 aria-current={active ? 'page' : undefined}
               >
+                <PageIcon page={item.id} />
                 <span>{item.label}</span>
                 {item.id === 'home' && waiting > 0 && (
                   <span className="bm-nav-count" title={`${waiting} waiting for you`}>
@@ -175,8 +209,9 @@ function MoreMenu({
         aria-controls="more-pages"
         onClick={() => setOpen(!open)}
       >
+        <Ellipsis size={18} strokeWidth={1.9} aria-hidden="true" className="bm-more-icon" />
         More
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={15} aria-hidden="true" className="bm-more-chevron" />
       </button>
       <div id="more-pages" className="bm-more-menu" hidden={!open}>
       <ul>
@@ -192,6 +227,7 @@ function MoreMenu({
                 onSelect(item.id)
               }}
             >
+              <PageIcon page={item.id} />
               {item.label}
             </button>
           </li>

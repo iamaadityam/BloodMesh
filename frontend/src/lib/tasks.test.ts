@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { alert, inHours, request, run, transfer } from '../test/network'
 import type { OptimizationRunPayload } from '../types/api'
-import { coverOf, deadlineOf, homeText, isPast, isTooLate, lateUnits, needOf, notPlanned, waitingFor } from './tasks'
+import { coverOf, coverageOf, deadlineOf, homeText, isPast, isTooLate, lateUnits, needOf, notPlanned, partsOf, waitingFor } from './tasks'
 
 const six = request()
 const plan = (over: Partial<OptimizationRunPayload> = {}) => ({ ...run('run-1', []), ...over })
@@ -134,5 +134,44 @@ describe('the sentence under the heading', () => {
     expect(waitingFor('HOSPITAL', [transfer(), approved, sent])).toBe(1)
     expect(waitingFor('BLOOD_BANK', [transfer(), approved, sent])).toBe(2)
     expect(waitingFor('NETWORK_ADMIN', [transfer(), approved, sent])).toBe(1)
+  })
+})
+
+describe('where the units of a request stand', () => {
+  const kinds = (parts: ReturnType<typeof partsOf>) => Object.fromEntries(parts.map((p) => [p.kind, p.units]))
+  const mixed = request({ quantity_requested: 13, quantity_fulfilled: 2, quantity_outstanding: 9 })
+
+  it('counts each unit once', () => {
+    const parts = partsOf(mixed, [transfer({ quantity: 4 }), transfer({ id: 11, quantity: 2, status: 'APPROVED' })], undefined, true)
+    expect(kinds(parts)).toEqual({ received: 2, confirmed: 2, proposed: 4, open: 5 })
+    expect(parts.map((p) => p.label)).toEqual([undefined, '2 approved or on the way', '4 waiting for approval', '5 without a source'])
+  })
+
+  it('does not say that units have no source before anyone has looked', () => {
+    expect(kinds(partsOf(six, [], undefined, false))).toEqual({ rest: 6 })
+    expect(partsOf(six, [], undefined, false)[0].label).toBeUndefined()
+    expect(kinds(partsOf(six, [], undefined, true))).toEqual({ open: 6 })
+  })
+
+  it('does not count units as coming when they would arrive too late', () => {
+    const soon = request({ quantity_outstanding: 2, required_by: inHours(0.1) })
+    const parts = partsOf(soon, [transfer({ status: 'APPROVED' })], undefined, true)
+    expect(kinds(parts)).toEqual({ open: 6 })
+    expect(parts[0].label).toBe('6 missing or too late')
+  })
+
+  it('never adds up to more than was asked for', () => {
+    const shared = partsOf(six, [transfer({ quantity: 9, request_ids: [201, 202] })], undefined, true)
+    expect(kinds(shared)).toEqual({ proposed: 6 })
+    expect(shared[0].label).toBe('up to 6 waiting for approval')
+    const over = request({ quantity_fulfilled: 8, quantity_outstanding: 0 })
+    expect(kinds(partsOf(over, [], undefined, true))).toEqual({ received: 6 })
+  })
+
+  it('adds up across the open requests', () => {
+    const done = request({ id: 7, quantity_fulfilled: 6, quantity_outstanding: 0 })
+    const over = request({ id: 8, required_by: inHours(-1) })
+    const cover = coverageOf([mixed, done, over], [transfer({ quantity: 4 }), transfer({ id: 11, quantity: 2, status: 'APPROVED' })])
+    expect(cover).toEqual({ requests: 1, asked: 13, received: 2, confirmed: 2, proposed: 4, open: 5 })
   })
 })
