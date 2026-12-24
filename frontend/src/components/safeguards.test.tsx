@@ -47,6 +47,14 @@ describe('what the lists say', () => {
     expect(ofRequest(201).queryByText(/No plan has looked/)).not.toBeInTheDocument()
   })
 
+  it('counts all units without a source after a transfer of a partial plan was turned down', async () => {
+    const latest = { ...run('run-1', []), unmet: [{ request_id: 201, unmet_units: 2 }] } as OptimizationRunPayload
+    day({ transfers: [transfer({ status: 'REJECTED' })], latest })
+    await open('NETWORK_ADMIN:0')
+    openPage('Requests')
+    expect(ofRequest(201).getByText('6 units have no source yet. The last plan found no stock for 2 of them.')).toBeInTheDocument()
+  })
+
   it('takes the units without stock from the plan when facilities plan for themselves', async () => {
     const latest = { ...run('run-1', []), strategy: 'INDEPENDENT', unmet: [{ request_id: 201, unmet_units: 1 }] } as OptimizationRunPayload
     day({ transfers: [], latest })
@@ -147,8 +155,15 @@ describe('the keyboard position', () => {
     await waitFor(() => expect(file).toHaveFocus())
     // A corrected file with the same name counts as a new choice only if the old one is gone.
     const cleared = vi.spyOn(file, 'value', 'set')
+    // jsdom cannot read files.
+    const stock = Object.assign(new File([], 'stock.csv'), { text: async () => 'external_ref\nA-1\nA-2' })
+    fireEvent.change(file, { target: { files: [stock] } })
+    expect(await screen.findByText('2 rows ready')).toBeInTheDocument()
     fireEvent.click(file)
     expect(cleared).toHaveBeenCalledWith('')
+    // Its rows go too, in case no other file is chosen.
+    expect(screen.queryByText('2 rows ready')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update stock' })).toBeDisabled()
   })
 })
 

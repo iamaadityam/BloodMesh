@@ -709,7 +709,9 @@ export default function App() {
   const toApprove = transfers.filter((t) => t.status === 'RECOMMENDED').length
   const paused = networkSettings?.shadow_mode ?? false
   const byDeadline = [...requests].sort((x, y) => parseUtc(x.required_by).getTime() - parseUtc(y.required_by).getTime())
-  const unplanned = isAdmin ? notPlanned(byDeadline, transfers, latestRun) : []
+  // A new plan cannot help a facility that is closed or unlicensed.
+  const reachable = byDeadline.filter((r) => !closedReason(allInstitutions.find((i) => i.id === r.institution_id)))
+  const unplanned = isAdmin ? notPlanned(reachable, transfers, latestRun) : []
   const noSource = donorAlerts.filter((x) => x.units_needed > 0)
   const work: TransferContext = {
     role: actor.role,

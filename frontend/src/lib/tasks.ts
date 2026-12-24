@@ -38,14 +38,20 @@ export const isTooLate = (t: TransferItem, requests: BloodRequest[]) => {
   return deadline !== null && Date.now() + t.eta_minutes * 60_000 > deadline.getTime()
 }
 
-/** Units of a request that did not come in time, or no longer can. */
-export const lateUnits = (r: BloodRequest, transfers: TransferItem[], requests: BloodRequest[]) => {
+const unitsIn = (transfers: TransferItem[]) => transfers.reduce((sum, t) => sum + t.quantity, 0)
+
+/**
+ * Units of a request that did not come in time, or no longer can. Only its own deadline counts: a shared
+ * transfer can be too late for the other request while these units can still be planned again.
+ */
+export const lateUnits = (r: BloodRequest, transfers: TransferItem[]) => {
   const overdue = isOverdue(r)
+  const live = liveFor(r, transfers)
   // Units in proposed transfers are still outstanding. Those in approved ones are not.
-  const stuck = liveFor(r, transfers)
-    .filter((t) => isTooLate(t, requests) && (t.status === 'APPROVED' || !overdue))
-    .reduce((sum, t) => sum + t.quantity, 0)
-  return Math.min(r.quantity_requested - r.quantity_fulfilled, (overdue ? r.quantity_outstanding : 0) + stuck)
+  const stuck = live.filter((t) => isTooLate(t, [r]) && (t.status === 'APPROVED' || !overdue))
+  const inTime = live.filter((t) => !isTooLate(t, [r]) && t.request_ids.length === 1)
+  const open = r.quantity_requested - r.quantity_fulfilled - unitsIn(inTime)
+  return Math.max(0, Math.min(open, (overdue ? r.quantity_outstanding : 0) + unitsIn(stuck)))
 }
 
 /** Why no plan can send blood to a facility, whatever the stock. Null when it can. */
@@ -111,15 +117,22 @@ export const homeText = (
   transfers: TransferItem[],
   latest: OptimizationRunPayload | null | undefined,
 ) => {
-  const count = (status: TransferItem['status']) => transfers.filter((t) => t.status === status).length
   if (role === 'BLOOD_BANK') {
+    const late = transfers.filter((t) => isTooLate(t, requests)).length
+    const count = (status: TransferItem['status']) => transfers.filter((t) => t.status === status && !isTooLate(t, requests)).length
     const approve = count('RECOMMENDED')
     const send = count('APPROVED')
     const parts = [
       approve > 0 && `${plural(approve, 'transfer')} ${approve === 1 ? 'needs' : 'need'} your approval`,
       send > 0 && `${approve > 0 ? send : plural(send, 'transfer')} ${are(send)} ready to send`,
     ].filter(Boolean)
-    return parts.length > 0 ? `${parts.join(' and ')}.` : 'No transfer is waiting for you.'
+    if (parts.length + late === 0) return 'No transfer is waiting for you.'
+    return [
+      parts.length > 0 && `${parts.join(' and ')}.`,
+      late > 0 && `${plural(late, 'transfer')} can no longer arrive in time. Reject or cancel ${late === 1 ? 'it' : 'them'}.`,
+    ]
+      .filter(Boolean)
+      .join(' ')
   }
   const { requests: open, needed, proposed, missing } = needOf(requests, transfers)
   if (role === 'HOSPITAL') {
@@ -133,7 +146,7 @@ export const homeText = (
       .filter(Boolean)
       .join(' ')
   }
-  const late = requests.filter((r) => isOverdue(r) && !isPast(r, transfers)).map((r) => lateUnits(r, transfers, requests)).filter(Boolean)
+  const late = requests.filter((r) => isOverdue(r) && !isPast(r, transfers)).map((r) => lateUnits(r, transfers)).filter(Boolean)
   const missed =
     late.length > 0 &&
     `${plural(late.length, 'request')} missed ${late.length === 1 ? 'its' : 'their'} deadline, and ${plural(late.reduce((a, b) => a + b, 0), 'unit')} did not come.`

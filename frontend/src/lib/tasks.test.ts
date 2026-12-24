@@ -59,15 +59,25 @@ describe('deadlines', () => {
 
   it('leave units behind that did not come, never more than were asked for', () => {
     const over = request({ required_by: inHours(-1) })
-    expect(lateUnits(six, [transfer()], [six])).toBe(0)
-    expect(lateUnits(over, [], [over])).toBe(6)
+    expect(lateUnits(six, [transfer()])).toBe(0)
+    expect(lateUnits(over, [])).toBe(6)
     // Proposed units are still outstanding, so they count once.
-    expect(lateUnits(over, [transfer()], [over])).toBe(6)
+    expect(lateUnits(over, [transfer()])).toBe(6)
     const approved = request({ required_by: inHours(-1), quantity_outstanding: 2 })
-    expect(lateUnits(approved, [transfer({ status: 'APPROVED' })], [approved])).toBe(6)
-    expect(lateUnits(approved, [transfer({ status: 'DISPATCHED' })], [approved])).toBe(2)
+    expect(lateUnits(approved, [transfer({ status: 'APPROVED' })])).toBe(6)
+    expect(lateUnits(approved, [transfer({ status: 'DISPATCHED' })])).toBe(2)
     const shared = request({ required_by: inHours(-1), quantity_requested: 2, quantity_outstanding: 0 })
-    expect(lateUnits(shared, [transfer({ status: 'APPROVED', request_ids: [201, 202] })], [shared])).toBe(2)
+    expect(lateUnits(shared, [transfer({ status: 'APPROVED', request_ids: [201, 202] })])).toBe(2)
+    // Two units on their way do not count as lost.
+    expect(lateUnits(shared, [transfer({ status: 'DISPATCHED', quantity: 2 }), transfer({ id: 11, status: 'APPROVED', request_ids: [201, 202] })])).toBe(0)
+  })
+
+  it('of another request in a shared transfer do not make these units late', () => {
+    const soon = request({ id: 202, required_by: inHours(0.1) })
+    const shared = transfer({ request_ids: [201, 202] })
+    expect(isTooLate(shared, [six, soon])).toBe(true)
+    expect(lateUnits(six, [shared])).toBe(0)
+    expect(lateUnits(soon, [shared])).toBe(4)
   })
 })
 
@@ -114,6 +124,11 @@ describe('the sentence under the heading', () => {
     const approved = transfer({ status: 'APPROVED' })
     expect(homeText('BLOOD_BANK', [], [], undefined)).toBe('No transfer is waiting for you.')
     expect(homeText('BLOOD_BANK', [], [transfer(), approved], undefined)).toBe('1 transfer needs your approval and 1 is ready to send.')
+    const over = [request({ required_by: inHours(-1) })]
+    expect(homeText('BLOOD_BANK', over, [approved], undefined)).toBe('1 transfer can no longer arrive in time. Reject or cancel it.')
+    expect(homeText('BLOOD_BANK', over, [transfer(), approved, transfer({ id: 12, request_ids: [900] })], undefined)).toBe(
+      '1 transfer needs your approval. 2 transfers can no longer arrive in time. Reject or cancel them.',
+    )
     expect(homeText('HOSPITAL', [], [], undefined)).toBe('You have no open requests.')
     expect(homeText('HOSPITAL', [request({ quantity_outstanding: 2 })], [sent], undefined)).toBe('1 open request. 4 units on the way. 2 units have no source yet.')
     expect(waitingFor('HOSPITAL', [transfer(), approved, sent])).toBe(1)

@@ -95,8 +95,14 @@ export function StockFile({
             id="feed-file"
             type="file"
             accept=".csv,text/csv"
-            // Browsers do not report the same file twice, so a corrected file would go unnoticed.
-            onClick={(e) => (e.currentTarget.value = '')}
+            // Browsers do not report the same file twice, so a corrected file would go unnoticed. The rows go
+            // with the file name, or a cancelled choice would leave them ready to be saved.
+            onClick={(e) => {
+              if (!e.currentTarget.files?.length) return
+              e.currentTarget.value = ''
+              setCsv('')
+              setResult(null)
+            }}
             onChange={(e) => void read(e.target.files?.[0])}
             className="bm-file"
           />

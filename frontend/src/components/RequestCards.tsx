@@ -3,7 +3,7 @@ import { AlertTriangle, Check, Clock, Truck } from 'lucide-react'
 import { restoreFocus } from '../lib/dom'
 import { byWhen, dateTime, parseUtc, plural, remaining } from '../lib/format'
 import { URGENCY_LABEL, URGENCY_TONE, phenotypes } from '../lib/labels'
-import { coSuppliersOf, coverOf, hoursLeft, isOverdue, isPast, isTooLate, lateUnits, liveFor, travelText } from '../lib/tasks'
+import { closedReason, coSuppliersOf, coverOf, hoursLeft, isOverdue, isPast, isTooLate, lateUnits, liveFor, travelText } from '../lib/tasks'
 import type { BloodRequest, DonorAlert, InstitutionSummary, OptimizationRunPayload, Role, TransferItem } from '../types/api'
 import { DonorCall, type UpdateAlert } from './DonorCall'
 import { TransferDetails } from './TransferCheck'
@@ -128,8 +128,13 @@ function RequestCard({
   const alert = alerts.find((a) => a.request_id === r.id)
   const { missing } = coverOf(r, transfers, alert)
   const overdue = isOverdue(r)
-  const late = lateUnits(r, transfers, requests)
+  const late = lateUnits(r, transfers)
+  const sourceless = overdue ? 0 : (missing ?? 0)
+  // A shared transfer keeps to the earliest deadline of its requests.
+  const heldUp = coming.some((t) => isTooLate(t, requests) && !isTooLate(t, [r]))
+  const closed = closedReason(institutions.find((i) => i.id === r.institution_id))
   const inLastPlan = latestRun?.unmet.find((u) => u.request_id === r.id)
+  const notFound = inLastPlan && (inLastPlan.unmet_units ?? inLastPlan.quantity ?? missing ?? 0)
   const turnedDown = transfers.some((t) => (t.status === 'REJECTED' || t.status === 'CANCELLED') && t.request_ids.includes(r.id))
   const updateAlert: UpdateAlert | undefined =
     onUpdateAlert &&
@@ -187,17 +192,26 @@ function RequestCard({
           <Missing>
             {overdue ? `The deadline has passed. ${plural(late, 'unit')} did not come.` : `${plural(late, 'unit')} can no longer arrive before the deadline.`}
           </Missing>
+          {sourceless > 0 && <Missing>{noSource(sourceless)}</Missing>}
           {onAskAgain && (
             <div className="bm-actions">
-              <Button onClick={() => onAskAgain(r, late)}>Ask again</Button>
+              <Button onClick={() => onAskAgain(r, late + sourceless)}>Ask again</Button>
             </div>
           )}
         </>
+      ) : closed && r.quantity_outstanding > 0 ? (
+        <Missing>No plan can send blood to this facility, because it {closed}.</Missing>
       ) : alert && alert.units_needed > 0 ? (
-        <Missing>{plural(alert.units_needed, 'unit')} {alert.units_needed === 1 ? 'has' : 'have'} no source yet.</Missing>
-      ) : inLastPlan && missing !== null && missing > 0 ? (
-        // One method covers requests from their own shelves without listing the units, so its own count is the right one.
-        <Missing>The last plan found no stock for {plural(Math.min(missing, inLastPlan.unmet_units ?? inLastPlan.quantity ?? missing), 'unit')}.</Missing>
+        <Missing>{noSource(alert.units_needed)}</Missing>
+      ) : notFound && missing !== null && missing > 0 ? (
+        // One method covers requests from their own shelves without listing the units, and a blood bank does
+        // not see what is coming to it, so for both the plan's own count is the right one. Otherwise more can
+        // be missing than the plan said, because a transfer was turned down since.
+        missing > notFound && latestRun?.strategy !== 'INDEPENDENT' && role !== 'BLOOD_BANK' ? (
+          <Missing>{noSource(missing)} The last plan found no stock for {notFound} of them.</Missing>
+        ) : (
+          <Missing>The last plan found no stock for {plural(Math.min(missing, notFound), 'unit')}.</Missing>
+        )
       ) : role === 'BLOOD_BANK' ? (
         // The API gives a blood bank only the transfers it sends, so what is coming to it is not known here.
         <p className="text-ink-2">The network admin finds stock for this request and follows its transfers.</p>
@@ -214,18 +228,26 @@ function RequestCard({
                   : 'These units are not in the current plan.'}
         </p>
       ) : missing !== null && missing > 0 ? (
-        <Missing>{plural(missing, 'unit')} {missing === 1 ? 'has' : 'have'} no source yet.</Missing>
+        <Missing>{noSource(missing)}</Missing>
       ) : (
-        role === 'HOSPITAL' && coming.length > 0 && !coming.some((t) => t.status === 'DISPATCHED') && (
+        role === 'HOSPITAL' && !heldUp && coming.length > 0 && !coming.some((t) => t.status === 'DISPATCHED') && (
           <p className="text-ink-2">There is nothing for you to do until the units arrive.</p>
         )
+      )}
+
+      {heldUp && (
+        <Missing>
+          A transfer above is too late for another request, so it cannot go ahead.{' '}
+          {role === 'NETWORK_ADMIN' ? 'Reject or cancel it, then find a new plan for these units.' : 'The network admin has to plan these units again.'}
+        </Missing>
       )}
 
       {!overdue && alert && alert.units_needed + alert.units_awaiting_approval > 0 && (
         <details className="bm-disclosure">
           <summary>{alert.units_needed > 0 ? `Ask donors for ${plural(alert.units_needed, 'unit')}` : 'Open call for donors'}</summary>
           <div className="pb-3">
-            <DonorCall alert={alert} onUpdate={updateAlert} />
+            {/* Transfers that are too late cover nothing any more. */}
+            <DonorCall alert={late > 0 ? { ...alert, units_awaiting_approval: 0 } : alert} onUpdate={updateAlert} />
           </div>
         </details>
       )}
@@ -245,6 +267,8 @@ function RequestCard({
     </article>
   )
 }
+
+const noSource = (units: number) => `${plural(units, 'unit')} ${units === 1 ? 'has' : 'have'} no source yet.`
 
 function Missing({ children }: { children: ReactNode }) {
   return (

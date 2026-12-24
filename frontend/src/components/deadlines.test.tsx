@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
-import { CHECKS, FACILITIES, card, choose, day, fillRequest, inHours, loaded, openCard, request, transfer, viewAs } from '../test/network'
+import { CHECKS, alert, FACILITIES, card, choose, day, fillRequest, inHours, loaded, openCard, request, transfer, viewAs } from '../test/network'
 
 // Leaflet cannot draw routes in jsdom.
 vi.mock('./NetworkMap', () => ({ NetworkMap: () => null }))
@@ -71,6 +71,30 @@ describe('blood that arrives too late', () => {
     expect(sent).toHaveLength(0)
   })
 
+  it('does not offer to order again what a new plan can still bring in time', async () => {
+    const shared = transfer({ quantity: 5, request_ids: [201, 202] })
+    day({ requests: [request({ required_by: inHours(16) }), request({ id: 202, required_by: inHours(0.1), quantity_requested: 4, quantity_outstanding: 4 })], transfers: [shared] })
+    await open('HOSPITAL:2')
+    const later = ofRequest(201)
+    expect(later.getByText(/^A transfer above is too late for another request, so it cannot go ahead\. The network admin/)).toBeInTheDocument()
+    expect(later.queryByText(/can no longer arrive|nothing for you to do/)).not.toBeInTheDocument()
+    expect(later.queryByRole('button', { name: 'Ask again' })).not.toBeInTheDocument()
+    expect(ofRequest(202).getByText('4 units can no longer arrive before the deadline.')).toBeInTheDocument()
+    expect(ofRequest(202).getByRole('button', { name: 'Ask again' })).toBeInTheDocument()
+  })
+
+  it('counts late units and units without a source, and does not say that late ones cover anything', async () => {
+    day({ requests: [request({ required_by: inHours(0.1) })], transfers: [transfer()], alerts: [alert({ units_needed: 2, units_awaiting_approval: 4 })] })
+    await open('HOSPITAL:2')
+    const own = ofRequest(201)
+    expect(own.getByText('4 units can no longer arrive before the deadline.')).toBeInTheDocument()
+    expect(own.getByText('2 units have no source yet.')).toBeInTheDocument()
+    expect(own.getByText('Ask donors for 2 units')).toBeInTheDocument()
+    expect(own.queryByText(/Proposed transfers cover/)).not.toBeInTheDocument()
+    fireEvent.click(own.getByRole('button', { name: 'Ask again' }))
+    expect(screen.getByLabelText('Units')).toHaveValue(6)
+  })
+
   it('still waits for units that are on their way after the deadline', async () => {
     day({ requests: [request({ required_by: inHours(-1), quantity_requested: 4, quantity_outstanding: 0 })], transfers: [transfer({ status: 'DISPATCHED' })] })
     await open('HOSPITAL:2')
@@ -122,8 +146,14 @@ describe('asking for the right blood', () => {
     [{ operating_status: 'UNAVAILABLE' }, 'is closed'],
     [{ licence_valid: false }, 'has no valid licence'],
   ])('says that no plan can send blood to a hospital with %o', async (over, reason) => {
-    day({ facilities: FACILITIES.map((f) => (f.id === 2 ? { ...f, ...over } : f)), requests: [], transfers: [] })
-    await open('HOSPITAL:2')
+    day({ facilities: FACILITIES.map((f) => (f.id === 2 ? { ...f, ...over } : f)), transfers: [] })
+    await open('NETWORK_ADMIN:0')
+    // The request of the closed hospital is not one that a new plan could help.
+    expect(screen.queryByText(/Find a new plan to look for stock/)).not.toBeInTheDocument()
+    viewAs('HOSPITAL:2')
+    await loaded('City Hospital')
+    expect(ofRequest(201).getByText(`No plan can send blood to this facility, because it ${reason}.`)).toBeInTheDocument()
+    expect(screen.queryByText(/next plan/)).not.toBeInTheDocument()
     const notice = `City Hospital ${reason}, so BloodMesh cannot send blood there. For blood, contact a supplier directly.`
     expect(screen.getByText(notice)).toBeInTheDocument()
     press('Request blood')
