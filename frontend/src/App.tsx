@@ -41,6 +41,7 @@ import type {
   RisksResponse,
   ScreeningStatus,
   Settlement,
+  SosPlan,
   Strategy,
   TransferItem,
   TwinResponse,
@@ -84,7 +85,7 @@ const isOwnTransfer = (t: TransferItem, who: ActorContext) =>
   who.role === 'NETWORK_ADMIN' || (who.role === 'HOSPITAL' ? t.destination_id : t.source_id) === who.institutionId
 
 /** What the new plan does for an SOS request. Its other transfers are for other requests, so they are left out. */
-const sosOutcome = ({ unmet }: OptimizationRunPayload, { id, quantity_outstanding: needed }: BloodRequest) => {
+const sosOutcome = ({ unmet }: SosPlan, { id, quantity_outstanding: needed }: BloodRequest) => {
   const missing = unmet.find((u) => u.request_id === id)
   const matched = needed - (missing?.unmet_units ?? missing?.quantity ?? 0)
   return matched > 0
@@ -331,17 +332,18 @@ export default function App() {
   }
 
   /** A new plan replaces the one on screen, and any disruption result that described it. */
-  const showNewRun = (run: OptimizationRunPayload, who: ActorContext) => {
+  const showNewRun = (run: OptimizationRunPayload | SosPlan, who: ActorContext) => {
     planSeq.current++
     browseSeq.current++
-    setLatestRun(run)
+    // A hospital only gets its own part of the plan. The admin's page loads the rest.
+    setLatestRun('totals' in run ? run : undefined)
     setPlanFailed(false)
     setBrowsedRun(null)
     setDecidedId(null)
     setDisruption(null)
     if (!isViewing(who)) return
     // Update the list at once, whether or not the reload that follows succeeds. The API has
-    // already replaced the proposals that nobody approved, and it answers with the whole network's plan.
+    // already replaced the proposals that nobody approved.
     setTransfers((current) => {
       const added = run.transfers.filter((t) => isOwnTransfer(t, who))
       return [
@@ -434,11 +436,7 @@ export default function App() {
       if (payload.shadow_mode !== undefined) {
         notify(updated.shadow_mode ? 'Shadow mode on: plans are recorded but cannot be approved.' : 'Shadow mode off: approvals re-enabled.')
       } else if (payload.traffic_multiplier !== undefined) {
-        notify(
-          `Traffic multiplier set to ×${updated.traffic_multiplier}. ${
-            health?.routing_source === 'google_live' ? 'It has no effect while live travel times are in use.' : 'Re-run the plan to use new travel times.'
-          }`,
-        )
+        notify(`Traffic multiplier set to ×${updated.traffic_multiplier}. Re-run the plan to use new travel times.`)
       }
       await refreshLogs()
     } catch (err) {
@@ -527,7 +525,13 @@ export default function App() {
   const handleReceiveTransfer = async (id: number) => {
     await change(
       () => api.receiveTransfer(actor, id, { visual_inspection_ok: true, temp_ok: true, documents_ok: true }),
-      () => `Transfer #${id} received and inventory updated.`,
+      ({ units_unusable: lost, request_ids: ids }) => {
+        if (!lost) return `Transfer #${id} received and inventory updated.`
+        const inTime = requests.some((r) => ids.includes(r.id) && parseUtc(r.required_by).getTime() > Date.now())
+        return `Transfer #${id} received, but ${plural(lost, 'unit')} cannot be used for this request. Check ${lost === 1 ? 'its' : 'their'} release status and expiry. ${
+          inTime ? 'The request stays open.' : 'The deadline has passed, so create a new request if you still need blood.'
+        }`
+      },
     ).catch(reported)
   }
 
@@ -536,7 +540,6 @@ export default function App() {
     component: ComponentType
     blood_group: BloodGroup
     quantity: number
-    collected_at: string
     screening_status: ScreeningStatus
   }) => {
     await change(() => api.createInventory(actor, payload), () => 'Stock batch added to the demo data.')
@@ -548,6 +551,9 @@ export default function App() {
   ) => {
     await change(() => api.patchInventory(actor, batchId, payload), () => `Batch #${batchId} updated.`).catch(reported)
   }
+
+  const isPlanned = (requestId: number, moves: TransferItem[]) =>
+    moves.some((t) => LIVE_TRANSFER.has(t.status) && t.request_ids.includes(requestId))
 
   /**
    * The API saves an SOS request before it plans for it, so the request can exist although the call failed.
@@ -564,7 +570,7 @@ export default function App() {
         r.quantity_requested === sent.quantity &&
         parseUtc(r.required_by).getTime() === parseUtc(sent.required_by).getTime(),
     )
-    return request && { id: request.id, planned: moves.some((t) => LIVE_TRANSFER.has(t.status) && t.request_ids.includes(request.id)) }
+    return request && { id: request.id, planned: isPlanned(request.id, moves) }
   }
 
   const sosFailed = async (err: unknown, sent: Parameters<typeof findSavedSos>[0], facility: string) => {
@@ -577,16 +583,20 @@ export default function App() {
     } else if (saved === null) {
       setErrorMsg(`The network did not answer, so the SOS for ${facility} may or may not be saved. Check the request list before you send it again.`)
     } else {
-      if (isViewing(actor) && currentTab.current === 'requests') openPage('overview')
-      const name = `SOS request #${saved.id} for ${facility}`
-      if (saved.planned) setNoticeMsg(`${name} is saved, and a transfer plan includes units for it.`)
-      else
-        setErrorMsg(
-          `${name} is saved, but no transfer is planned for it. Do not send it again. ${
-            actor.role === 'NETWORK_ADMIN' ? 'Choose “Find transfer plan” to plan it.' : 'Ask the network admin to find a transfer plan.'
-          }`,
-        )
+      sosSaved(saved.id, saved.planned, facility)
     }
+  }
+
+  const sosSaved = (id: number, planned: boolean, facility: string) => {
+    if (isViewing(actor) && currentTab.current === 'requests') openPage('overview')
+    const name = `SOS request #${id} for ${facility}`
+    if (planned) setNoticeMsg(`${name} is saved, and a transfer plan includes units for it.`)
+    else
+      setErrorMsg(
+        `${name} is saved, but no transfer is planned for it. Do not send it again. ${
+          actor.role === 'NETWORK_ADMIN' ? 'Choose “Find transfer plan” to plan it.' : 'Ask the network admin to find a transfer plan.'
+        }`,
+      )
   }
 
   const handleCreateRequest = async (payload: {
@@ -603,13 +613,18 @@ export default function App() {
     try {
       const res = await api.createRequest(actor, payload)
       const sos = 'run' in res
+      const plan = sos ? res.run : null
       const name = sos ? `SOS request #${res.request.id}` : `Request #${res.id}`
-      if (sos) showNewRun(res.run, actor)
-      if (!isViewing(actor)) {
+      if (plan) showNewRun(plan, actor)
+      if (sos && !plan) {
+        // Another plan may include the request already, or this one was saved but its answer was lost.
+        const moves = await api.transfers(actor).catch(() => [])
+        sosSaved(res.request.id, isPlanned(res.request.id, moves), facility)
+      } else if (!isViewing(actor)) {
         setNoticeMsg(`${name} created for ${facility}.`)
-      } else if (sos) {
+      } else if (sos && plan) {
         if (currentTab.current === 'requests') openPage('overview')
-        notify(`${name} created. ${sosOutcome(res.run, res.request)}`)
+        notify(`${name} created. ${sosOutcome(plan, res.request)}`)
       } else {
         notify(`${name} created.`)
       }
@@ -677,7 +692,7 @@ export default function App() {
   }
 
   const isAdmin = actor.role === 'NETWORK_ADMIN'
-  /** The API's stock totals also count batches that have already expired. Those cannot be used or moved. */
+  /** Everything on the shelf that is in date. The API's totals leave out what screening has not cleared. */
   const inStock = (at?: number) =>
     inventory
       .filter((b) => b.hours_to_expiry > 0 && (at === undefined || b.institution_id === at))
@@ -712,8 +727,8 @@ export default function App() {
   )
   // The plan opens on its first transfer, so the map and the detail pane always agree.
   const activeTransferId = plan?.transfers.find((t) => t.id === selectedTransferId)?.id ?? plan?.transfers[0]?.id ?? null
-  // The health check only says which source is set up. A plan says which one it used.
-  const planSource = isAdmin ? plan?.routing_source : undefined
+  // The health check only says which source is set up. A plan and its transfers say which one they used.
+  const planSource = (isAdmin ? plan?.routing_source : ownNewest?.routing_source) || undefined
   const travelTimes =
     isAdmin && plan && trafficRunIds.has(plan.id)
       ? 'Simulated heavy traffic'
@@ -722,10 +737,6 @@ export default function App() {
         : 'Estimated travel times'
   // The dashboard counts a closed site's stock as free to share. Its own row does not, and nor does the planner.
   const freeToShare = isAdmin ? undefined : institutions.find((i) => i.id === actor.institutionId)?.transferable_units
-  // The dashboard's figure counts expired batches as well.
-  const expiringSoon = inventory
-    .filter((b) => b.screening_status === 'CLEARED' && b.hours_to_expiry > 0 && b.hours_to_expiry <= 72)
-    .reduce((sum, b) => sum + b.quantity_available, 0)
   const openRequests = requests.filter((r) => r.quantity_outstanding > 0).length
   const toApprove = transfers.filter((t) => t.status === 'RECOMMENDED').length
   const pipelineStats = {
@@ -822,7 +833,7 @@ export default function App() {
                 dashboard={dashboard}
                 freeToShare={freeToShare}
                 inStock={inStock()}
-                expiringSoon={expiringSoon}
+                expiringSoon={dashboard.near_expiry_units}
                 stock={unitsByGroup(inventory)}
                 pipeline={pipelineStats}
                 onNavigate={openPage}
@@ -854,7 +865,6 @@ export default function App() {
                 }}
                 donors={{
                   alerts: donorAlerts,
-                  requests,
                   institutions: allInstitutions,
                   role: actor.role,
                   actorInstitutionId: actor.institutionId,
@@ -932,7 +942,6 @@ export default function App() {
                 result={twin}
                 running={runningTwin}
                 settings={networkSettings}
-                liveTravelTimes={health?.routing_source === 'google_live'}
                 onRun={handleRunTwin}
                 onUpdateSettings={handleUpdateSettings}
               />

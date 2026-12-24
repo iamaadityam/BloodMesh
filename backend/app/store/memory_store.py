@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import threading
 
-from backend.app.store.base import ConflictError, Write
+from backend.app.store.base import MAX_TX_WRITES, ConflictError, Write
 from backend.app.store.codec import REV_FIELD
 
 
@@ -22,11 +22,13 @@ class MemoryStore:
             doc = self._data.get(collection, {}).get(str(doc_id))
             return copy.deepcopy(doc) if doc is not None else None
 
-    def list(self, collection):
+    def list(self, collection, fresh=False):
         with self._lock:
             return [copy.deepcopy(d) for d in self._data.get(collection, {}).values()]
 
     def commit(self, writes: list[Write], expect):
+        if len(writes) > MAX_TX_WRITES:
+            raise ValueError(f"transaction exceeds {MAX_TX_WRITES} writes")
         with self._lock:
             for (collection, doc_id), rev in expect.items():
                 current = self._data.get(collection, {}).get(doc_id)

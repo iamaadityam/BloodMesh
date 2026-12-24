@@ -65,6 +65,8 @@ const MOCK_RUN: OptimizationRunPayload = {
       request_ids: [201],
       distance_km: 2.1,
       eta_minutes: 9,
+      routing_source: 'demo_estimate',
+      units_unusable: 0,
       planned_dispatch_at: '2026-12-09T10:00:00',
       expected_arrival_at: '2026-12-09T10:09:00',
       expiry_margin_hours: 48.5,

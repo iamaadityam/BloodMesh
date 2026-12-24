@@ -149,6 +149,10 @@ export interface TransferItem {
   request_ids: number[]
   distance_km: number
   eta_minutes: number
+  /** Where the travel time came from. Empty on transfers saved before this was recorded. */
+  routing_source: string
+  /** Units that no longer suited the request on arrival: recalled, expired or without the typing it needs. */
+  units_unusable: number
   planned_dispatch_at: string
   expected_arrival_at: string
   expiry_margin_hours: number
@@ -201,6 +205,9 @@ export interface OptimizationRunPayload {
   shadow_mode?: boolean
 }
 
+/** What a hospital gets for its SOS request: its own part of the new plan. */
+export type SosPlan = Pick<OptimizationRunPayload, 'id' | 'transfers' | 'unmet'>
+
 /** A plan as the current viewer knows it. A facility has only its own transfers, without the network's figures. */
 export type PlanView = Pick<OptimizationRunPayload, 'id' | 'transfers'> & Partial<OptimizationRunPayload>
 
@@ -246,10 +253,14 @@ export interface DonorAlert {
   component: ComponentType
   blood_group: BloodGroup
   eligible_donor_groups: BloodGroup[]
+  required_phenotype_tags: string[]
+  /** Units that no plan covers. */
   units_needed: number
+  /** Units in proposed transfers that nobody has approved yet. */
+  units_awaiting_approval: number
   urgency: Urgency
   reason: string
-  status: 'OPEN' | 'RESOLVED' | 'CANCELLED' | 'COVERED'
+  status: 'OPEN' | 'RESOLVED' | 'CANCELLED' | 'COVERED' | 'EXPIRED'
   run_id: string | null
   created_at: string
   collection_sites: Array<{ institution_id: number; name: string; eta_minutes: number | null }>

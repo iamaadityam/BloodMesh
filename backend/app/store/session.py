@@ -10,7 +10,7 @@ version got from ``BEGIN IMMEDIATE``.
 import uuid
 from dataclasses import fields
 
-from backend.app.store.base import Write
+from backend.app.store.base import ConflictError, Write
 from backend.app.store.codec import REV_FIELD, comparable, from_doc, to_doc
 
 
@@ -92,9 +92,13 @@ class Session:
         doc = self.store.get(model.__collection__, str(doc_id))
         return self._track(model, doc, verify=True) if doc else None
 
-    def all(self, model):
+    def watch(self, obj):
+        """Make the commit fail if ``obj`` changes before then, although it is only read here."""
+        self._verify.add(_key(obj))
+
+    def all(self, model, fresh=False):
         out = {}
-        for doc in self.store.list(model.__collection__):
+        for doc in self.store.list(model.__collection__, fresh=fresh):
             key = _key(model, doc["id"])
             if key in self._deleted:
                 continue
@@ -206,6 +210,18 @@ class Session:
         self._new = []
         self._deleted = {}
         self._verify.clear()
+
+    def outdated(self) -> bool:
+        """Whether a record that was read with ``get`` or ``watch`` has changed since then."""
+        expect = {
+            (model.__collection__, doc_id): self._snap[(model, doc_id)][1]
+            for model, doc_id in self._verify
+        }
+        try:
+            self.store.commit([], expect)
+        except ConflictError:
+            return True
+        return False
 
     def rollback(self):
         self._identity.clear()

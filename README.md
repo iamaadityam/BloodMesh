@@ -70,7 +70,7 @@ Results are reported as they come out, including where BloodMesh loses. In our r
 ## Pilot-readiness features
 
 - **Shadow mode** (`PUT /api/network/settings {"shadow_mode": true}`): plans are computed and logged, but approvals are refused (HTTP 409). This lets the engine run alongside manual coordination for comparison.
-- **Inventory feed connector** (`POST /api/connectors/inventory-feed`): a facility pushes a CSV or JSON stock snapshot keyed by its own `external_ref`. Re-sending a ref updates the record rather than duplicating it, and invalid rows are reported individually.
+- **Inventory feed connector** (`POST /api/connectors/inventory-feed`): a facility pushes a CSV or JSON stock snapshot keyed by its own `external_ref`. Re-sending a ref updates the record rather than duplicating it, and invalid rows are reported individually. A new record without a `screening_status` is saved as `TESTING`; in an update, a value that is left out keeps what is stored. Times without an offset are read as UTC. Units dispatched through BloodMesh stay subtracted until the file's own count goes down after the dispatch. If the count had left them out earlier, the stock shown is too low until staff enter the right number. A row that is refused can still take a known batch out of use (`QUARANTINED`, `REACTIVE` or `TESTING`). The component and blood group cannot change while units are in an approved or dispatched transfer.
 - **Traffic control**: a network-wide traffic multiplier and blocked routes feed every new plan.
 - **Role-scoped access and audit**: every call carries `X-Role` and `X-Institution-Id`, and approvals, dispatches, feeds and simulations are written to the audit log. *Demo role switching is not real authentication.*
 
@@ -105,7 +105,7 @@ cp .env.example .env
 ```bash
 make seed       # writes the synthetic network to Firestore (replaces existing BloodMesh collections)
 make run        # API on http://127.0.0.1:8000  (OpenAPI docs at /docs)
-make frontend   # UI on http://127.0.0.1:5173  (proxies /api to :8000)
+make frontend   # UI on http://localhost:5173  (proxies /api to :8000)
 ```
 
 To try it without Firebase, run `make run-memory`, which uses an in-process store that is seeded on startup and lost on exit.
@@ -116,7 +116,7 @@ To try it without Firebase, run `make run-memory`, which uses an in-process stor
 make test            # backend suite on the in-memory store
 make test-frontend   # typecheck + Vitest
 make lint            # ruff + eslint
-make test-firestore  # backend suite against your Firebase project, in throwaway test_* collections
+make test-firestore  # backend suite against your Firebase project, in test_* collections that each test removes
 ```
 
 ### Configuration

@@ -11,11 +11,10 @@ import os
 import threading
 import time
 
-from backend.app.store.base import ConflictError, Write
+from backend.app.store.base import MAX_TX_WRITES, ConflictError, Write
 from backend.app.store.codec import REV_FIELD
 
 COUNTERS = "_counters"
-MAX_TX_WRITES = 500
 
 
 def _make_client(project: str | None):
@@ -56,10 +55,10 @@ class FirestoreStore:
         snap = self._col(collection).document(str(doc_id)).get()
         return snap.to_dict() if snap.exists else None
 
-    def list(self, collection):
+    def list(self, collection, fresh=False):
         now = time.monotonic()
         with self._lock:
-            hit = self._cache.get(collection)
+            hit = None if fresh else self._cache.get(collection)
             if hit and now - hit[0] < self.cache_ttl:
                 return [dict(d) for d in hit[1]]
         docs = [s.to_dict() for s in self._col(collection).stream()]
@@ -146,6 +145,13 @@ class FirestoreStore:
                 batch.set(col.document(str(d["id"])), d)
             batch.commit()
         self._invalidate({collection})
+
+    def wipe(self, collections):
+        """Remove everything a prefixed test store wrote. The real collections have no prefix."""
+        if not self.prefix:
+            raise RuntimeError("only a store with a collection prefix can be wiped")
+        for collection in (*collections, COUNTERS):
+            self._delete_all(collection)
 
     def set_counter(self, collection, next_id):
         self._col(COUNTERS).document(collection).set({"next": next_id})

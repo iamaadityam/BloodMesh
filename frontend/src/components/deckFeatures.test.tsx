@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { AllocationBreakdown } from './AllocationBreakdown'
 import { DigitalTwinView } from './DigitalTwinView'
 import { DonorAlertsPanel } from './DonorAlertsPanel'
+import { InventoryFeedPanel } from './InventoryFeedPanel'
 import { WorkflowPipeline } from './WorkflowPipeline'
 import type { AllocationBreakdownRow, DonorAlert, MetricStats, TwinKpi, TwinResponse } from '../types/api'
 
@@ -32,7 +33,9 @@ const ALERT: DonorAlert = {
   component: 'RBC',
   blood_group: 'B-',
   eligible_donor_groups: ['B-', 'O-'],
+  required_phenotype_tags: [],
   units_needed: 4,
+  units_awaiting_approval: 0,
   urgency: 'URGENT',
   reason: 'network stock exhausted',
   status: 'OPEN',
@@ -103,6 +106,36 @@ describe('Pitch-deck feature components', () => {
 
     rerender(<DonorAlertsPanel alerts={[ALERT]} institutions={[]} role="HOSPITAL" actorInstitutionId={4} onUpdate={onUpdate} />)
     expect(screen.queryByText('Mark donors found')).not.toBeInTheDocument()
+  })
+
+  it('tells donors’ sites about a phenotype, and which units still wait for approval', () => {
+    const show = (alert: Partial<DonorAlert>) => (
+      <DonorAlertsPanel alerts={[{ ...ALERT, ...alert }]} institutions={[]} role="BLOOD_BANK" actorInstitutionId={1} onUpdate={vi.fn()} />
+    )
+    const { rerender } = render(show({}))
+    expect(screen.queryByText(/Donors must also match|Proposed transfers/)).not.toBeInTheDocument()
+    rerender(show({ required_phenotype_tags: ['KELL_NEG'], units_needed: 1, units_awaiting_approval: 3 }))
+    expect(screen.getByText(/Donors must also match: .*Kell/i)).toBeInTheDocument()
+    expect(screen.getByText('Proposed transfers cover 3 more units, if they are approved.')).toBeInTheDocument()
+    rerender(show({ units_needed: 0, units_awaiting_approval: 4 }))
+    expect(screen.getByText(/cover these units\. This alert closes once they are approved/)).toBeInTheDocument()
+    expect(screen.queryByText(/\b0\b/)).not.toBeInTheDocument()
+  })
+
+  it('explains in plain words why rows of a stock file were not saved', async () => {
+    const reasons = {
+      'collection in the future': 'The collection time is in the future.',
+      'component or blood group differs from units in an approved transfer':
+        'Units of this batch are in an approved transfer, so its component and blood group cannot change.',
+      'batch listed twice in this file': 'This batch is in the file more than once. Its quantity and dates come from the first row.',
+      'quantity below units reserved for approved transfers; screening status saved': 'Its new release status was saved.',
+    }
+    const rejected = Object.keys(reasons).map((error, i) => ({ row: i + 1, external_ref: `L${i + 1}`, error }))
+    const onSubmit = vi.fn().mockResolvedValue({ institution_id: 1, created: 0, updated: 0, rejected })
+    render(<InventoryFeedPanel role="BLOOD_BANK" actorInstitutionId={1} institutions={[]} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByText('Sync stock'))
+    for (const text of Object.values(reasons)) expect(await screen.findByText(new RegExp(text))).toBeInTheDocument()
+    expect(screen.queryByText(/screening status saved/)).not.toBeInTheDocument()
   })
 
   it('renders twin KPIs against the baseline and never credits a no-transfer strategy', () => {

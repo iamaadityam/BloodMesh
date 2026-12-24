@@ -338,3 +338,36 @@ def test_global_solver_can_preserve_o_negative_for_exact_need():
     assert sum(x["quantity"] for x in global_plan) == 2
     assert sum(x["quantity"] for x in greedy) <= 1
     assert not audit_plan(global_plan, s, CompatMode.COMPATIBLE)
+
+
+@pytest.mark.parametrize("finished", range(8))
+def test_running_out_of_time_never_leaves_blood_behind(monkeypatch, finished):
+    """A stage solves for its own goal only and may leave out what a later one counts."""
+    from ortools.sat.python import cp_model
+
+    near, far = batch(1, "O+", 6, source=1), batch(2, "A+", 9, source=1)
+    s = state(
+        [near, far],
+        [
+            request(1, "A+", 4, urgency="CRITICAL"),
+            request(2, "O+", 5, urgency="URGENT"),
+            request(3, "A+", 7, urgency="ROUTINE"),
+        ],
+        stock={(1, "RBC", "O+"): 6, (1, "RBC", "A+"): 9},
+    )
+    solve, calls = cp_model.CpSolver.Solve, []
+
+    def run_out(self, model):
+        calls.append(model)
+        if len(calls) > finished:
+            return cp_model.UNKNOWN
+        return solve(self, model)
+
+    monkeypatch.setattr(cp_model.CpSolver, "Solve", run_out)
+    out = optimize(s, Strategy.BLOODMESH, CompatMode.COMPATIBLE, 30)
+    served = {rid: 0 for rid in (1, 2, 3)}
+    for item in out["plan"]:
+        served[item["request_id"]] += item["quantity"]
+    assert served == {1: 4, 2: 5, 3: 6}
+    assert not audit_plan(out["plan"], s, CompatMode.COMPATIBLE)
+    assert out["solver_status"] == ("OPTIMAL" if finished >= len(calls) else "FEASIBLE")

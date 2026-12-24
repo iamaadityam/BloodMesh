@@ -184,11 +184,14 @@ def build_network(seed: int = 42) -> _Collector:
 def reset(seed: int = 42, store=None) -> dict:
     store = store or get_store()
     network = build_network(seed)
-    for model in ALL_MODELS:
+    # The app seeds itself when there are no institutions. They go first and come back last, so a
+    # reset that is interrupted is done again at the next start.
+    store.replace_collection(Institution.__collection__, [])
+    for model in sorted(ALL_MODELS, key=lambda m: m is Institution):
         rows = network.rows[model]
-        store.replace_collection(model.__collection__, [to_doc(r) | {REV_FIELD: 1} for r in rows])
         int_ids = [r.id for r in rows if isinstance(r.id, int)]
         store.set_counter(model.__collection__, (max(int_ids) if int_ids else 0) + 1)
+        store.replace_collection(model.__collection__, [to_doc(r) | {REV_FIELD: 1} for r in rows])
     return {
         "seed": seed,
         "institutions": len(network.rows[Institution]),

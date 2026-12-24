@@ -61,7 +61,6 @@ interface InventoryViewProps {
     component: ComponentType
     blood_group: BloodGroup
     quantity: number
-    collected_at: string
     screening_status: ScreeningStatus
   }) => Promise<void>
   onPatchBatch: (
@@ -133,7 +132,6 @@ export function InventoryView({
         component: formComp,
         blood_group: formGroup,
         quantity: formQty,
-        collected_at: new Date().toISOString(),
         screening_status: formScreening,
       })
       closeAdd()

@@ -34,7 +34,7 @@ export function RisksForecastView({ risks, institutions, loadedHours, horizonHou
         horizonHours={horizonHours}
         onChangeHorizon={onChangeHorizon}
       />
-      <Expiring rows={risks?.expiring ?? null} facility={facility} />
+      <Expiring rows={risks?.expiring ?? null} facility={facility} hours={loadedHours} />
     </div>
   )
 }
@@ -59,7 +59,7 @@ function Shortages({
     <Panel
       title="Projected shortages"
       tags={<DemoBadge />}
-      note="Forecast demand at each facility, less the cleared stock it holds now. Largest first."
+      note="Forecast demand plus each facility’s reserve, less its cleared units that are not reserved for a transfer. Largest first."
       flush
       actions={
         <>
@@ -77,7 +77,7 @@ function Shortages({
         <Loading>Loading shortages…</Loading>
       ) : rows.length === 0 ? (
         <EmptyState title={`No shortages projected in the next ${hours} hours`}>
-          Current stock covers the forecast demand.
+          Current stock covers the forecast demand and each facility’s reserve.
           {hours < HORIZONS[HORIZONS.length - 1] && ' Choose a longer time to look further ahead.'}
         </EmptyState>
       ) : (
@@ -115,7 +115,7 @@ function Shortages({
   )
 }
 
-function Expiring({ rows, facility }: { rows: ExpiringRiskItem[] | null; facility: (id: number) => string }) {
+function Expiring({ rows, facility, hours }: { rows: ExpiringRiskItem[] | null; facility: (id: number) => string; hours: number }) {
   const [limit, setLimit] = useState(FIRST_ROWS)
   const soonest = [...(rows ?? [])].sort((a, b) => a.hours_to_expiry - b.hours_to_expiry)
   const units = soonest.reduce((sum, e) => sum + e.units, 0)
@@ -124,20 +124,22 @@ function Expiring({ rows, facility }: { rows: ExpiringRiskItem[] | null; facilit
     <Panel
       title="Expiring stock"
       tags={<DemoBadge />}
-      note="Use or move the soonest first. Includes batches that screening has not cleared."
+      note="Use or move the soonest first. Lists units that are cleared for use and not reserved for a transfer."
       flush
     >
       {!rows ? (
         <Loading>Loading expiring stock…</Loading>
       ) : rows.length === 0 ? (
-        <EmptyState title="Nothing expires in the next 7 days">
-          Batches appear here once they have 7 days or less left.
+        <EmptyState title={`No units to use or move in the next ${hours} hours`}>
+          {hours < HORIZONS[HORIZONS.length - 1]
+            ? 'Choose a longer time under Projected shortages to look further ahead.'
+            : 'Batches appear here as their expiry date gets closer.'}
         </EmptyState>
       ) : (
         <>
           <p className="px-[18px] pb-3 max-sm:px-4">
-            <strong>{plural(rows.length, 'batch', 'batches')}</strong> {rows.length === 1 ? 'expires' : 'expire'} in the next
-            7 days, {plural(units, 'unit')} in total. {urgentSummary(soonest)}
+            <strong>{plural(rows.length, 'batch', 'batches')}</strong> {rows.length === 1 ? 'expires' : 'expire'} in the next{' '}
+            {hours} hours, {plural(units, 'unit')} in total. {urgentSummary(soonest, hours)}
           </p>
           <TableWrap label="Expiring stock">
             <table className="bm-table bm-table-stack">
@@ -176,10 +178,10 @@ function Expiring({ rows, facility }: { rows: ExpiringRiskItem[] | null; facilit
   )
 }
 
-/** How many batches fall under the 24 and 72 hour marks that colour the table. */
-function urgentSummary(rows: ExpiringRiskItem[]) {
-  const day = rows.filter((e) => e.hours_to_expiry < 24).length
-  const threeDays = rows.filter((e) => e.hours_to_expiry >= 24 && e.hours_to_expiry < 72).length
+/** How many batches fall under the 24 and 72 hour marks that colour the table, if the list goes beyond them. */
+function urgentSummary(rows: ExpiringRiskItem[], hours: number) {
+  const day = hours > 24 ? rows.filter((e) => e.hours_to_expiry < 24).length : 0
+  const threeDays = hours > 72 ? rows.filter((e) => e.hours_to_expiry >= 24 && e.hours_to_expiry < 72).length : 0
   const have = (n: number) => (n === 1 ? 'has' : 'have')
   if (day && threeDays) return `${day} ${have(day)} under 24 hours left, and ${threeDays} more ${have(threeDays)} under 72 hours.`
   if (day) return `${day} ${have(day)} under 24 hours left.`
