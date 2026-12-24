@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AllocationBreakdown } from './AllocationBreakdown'
+import { WorkflowStages } from './CurrentPlan'
 import { DigitalTwinView } from './DigitalTwinView'
-import { DonorAlertsPanel } from './DonorAlertsPanel'
-import { InventoryFeedPanel } from './InventoryFeedPanel'
-import { WorkflowPipeline } from './WorkflowPipeline'
+import { DonorCall, DonorsNearby } from './DonorCall'
+import { StockFile } from './StockFile'
+import { canOpen, menuFor } from '../lib/pages'
 import type { AllocationBreakdownRow, DonorAlert, MetricStats, TwinKpi, TwinResponse } from '../types/api'
 
 const ROW: AllocationBreakdownRow = {
@@ -95,30 +96,28 @@ describe('Pitch-deck feature components', () => {
     expect(screen.getByText(/100% ABO\/Rh safe/)).toBeInTheDocument()
   })
 
-  it('lets the requesting hospital resolve its donor alert but not other hospitals', () => {
+  it('lets those who may close a call for donors do so, and shows a blood bank only the call', async () => {
     const onUpdate = vi.fn().mockResolvedValue(undefined)
-    const { rerender } = render(
-      <DonorAlertsPanel alerts={[ALERT]} institutions={[]} role="HOSPITAL" actorInstitutionId={9} onUpdate={onUpdate} />,
-    )
-    expect(screen.getByText('B-, O-')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Mark donors found'))
+    const { rerender } = render(<DonorCall alert={ALERT} onUpdate={onUpdate} />)
+    expect(screen.getByText('B−, O−')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Donors found' }))
     expect(onUpdate).toHaveBeenCalledWith(3, 'RESOLVED')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Donors found' })).toBeEnabled())
 
-    rerender(<DonorAlertsPanel alerts={[ALERT]} institutions={[]} role="HOSPITAL" actorInstitutionId={4} onUpdate={onUpdate} />)
-    expect(screen.queryByText('Mark donors found')).not.toBeInTheDocument()
+    rerender(<DonorsNearby alerts={[ALERT]} institutions={[]} />)
+    expect(screen.getByText('B−, O−')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('tells donors’ sites about a phenotype, and which units still wait for approval', () => {
-    const show = (alert: Partial<DonorAlert>) => (
-      <DonorAlertsPanel alerts={[{ ...ALERT, ...alert }]} institutions={[]} role="BLOOD_BANK" actorInstitutionId={1} onUpdate={vi.fn()} />
-    )
+    const show = (alert: Partial<DonorAlert>) => <DonorsNearby alerts={[{ ...ALERT, ...alert }]} institutions={[]} />
     const { rerender } = render(show({}))
     expect(screen.queryByText(/Donors must also match|Proposed transfers/)).not.toBeInTheDocument()
     rerender(show({ required_phenotype_tags: ['KELL_NEG'], units_needed: 1, units_awaiting_approval: 3 }))
     expect(screen.getByText(/Donors must also match: .*Kell/i)).toBeInTheDocument()
     expect(screen.getByText('Proposed transfers cover 3 more units, if they are approved.')).toBeInTheDocument()
     rerender(show({ units_needed: 0, units_awaiting_approval: 4 }))
-    expect(screen.getByText(/cover these units\. This alert closes once they are approved/)).toBeInTheDocument()
+    expect(screen.getByText('Proposed transfers cover these units, if they are approved.')).toBeInTheDocument()
     expect(screen.queryByText(/\b0\b/)).not.toBeInTheDocument()
   })
 
@@ -132,15 +131,18 @@ describe('Pitch-deck feature components', () => {
     }
     const rejected = Object.keys(reasons).map((error, i) => ({ row: i + 1, external_ref: `L${i + 1}`, error }))
     const onSubmit = vi.fn().mockResolvedValue({ institution_id: 1, created: 0, updated: 0, rejected })
-    render(<InventoryFeedPanel role="BLOOD_BANK" actorInstitutionId={1} institutions={[]} onSubmit={onSubmit} />)
-    fireEvent.click(screen.getByText('Sync stock'))
+    render(<StockFile role="BLOOD_BANK" actorInstitutionId={1} institutions={[]} onSubmit={onSubmit} onClose={vi.fn()} />)
+    // Nothing can be sent before a file is chosen, and sample rows only appear when asked for.
+    expect(screen.getByRole('button', { name: 'Update stock' })).toBeDisabled()
+    fireEvent.click(screen.getByText('Fill in sample rows'))
+    fireEvent.click(screen.getByRole('button', { name: 'Update stock' }))
     for (const text of Object.values(reasons)) expect(await screen.findByText(new RegExp(text))).toBeInTheDocument()
     expect(screen.queryByText(/screening status saved/)).not.toBeInTheDocument()
   })
 
   it('renders twin KPIs against the baseline and never credits a no-transfer strategy', () => {
     render(
-      <DigitalTwinView role="NETWORK_ADMIN" result={TWIN} running={false} settings={null} onRun={vi.fn()} onUpdateSettings={vi.fn()} />,
+      <DigitalTwinView result={TWIN} running={false} onRun={vi.fn()} />,
     )
     const deliveryRow = screen.getByText('Average delivery time').closest('tr') as HTMLElement
     expect(within(deliveryRow).getByText('n/a: no transfers')).toBeInTheDocument()
@@ -149,30 +151,32 @@ describe('Pitch-deck feature components', () => {
     expect(within(wastageRow).getByText(/better \(-11\.1%\)/)).toBeInTheDocument()
   })
 
-  it('hides the twin from non-admin roles', () => {
-    render(<DigitalTwinView role="HOSPITAL" result={TWIN} running={false} settings={null} onRun={vi.fn()} onUpdateSettings={vi.fn()} />)
-    expect(screen.queryByText('Run digital twin')).not.toBeInTheDocument()
+  it('gives the twin and the other planning pages to the network admin only', () => {
+    expect(canOpen('NETWORK_ADMIN', 'planning')).toBe(true)
+    for (const role of ['HOSPITAL', 'BLOOD_BANK'] as const) {
+      expect(canOpen(role, 'planning')).toBe(false)
+      expect(canOpen(role, 'settings')).toBe(false)
+      expect([...menuFor(role, true).main, ...menuFor(role, true).more].map((p) => p.id)).not.toContain('planning')
+    }
   })
 
   it('runs the selected scenario', () => {
     const onRun = vi.fn()
-    render(<DigitalTwinView role="NETWORK_ADMIN" result={null} running={false} settings={null} onRun={onRun} onUpdateSettings={vi.fn()} />)
+    render(<DigitalTwinView result={null} running={false} onRun={onRun} />)
     fireEvent.click(screen.getByRole('radio', { name: /Traffic disruption/ }))
     fireEvent.click(screen.getByText('Run digital twin'))
     expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ scenario: 'TRAFFIC_DISRUPTION' }))
   })
 
-  it('shows the five workflow stages with live counts and navigates', () => {
-    const onNavigate = vi.fn()
-    render(
-      <WorkflowPipeline
-        onNavigate={onNavigate}
-        stats={{ stockUnits: 989, projectedGaps: 4, horizonHours: 72, planResult: '54/60 units matched', solverLabel: 'ortools_min_cost_flow · OPTIMAL', recommendedTransfers: 25, openDonorAlerts: 2, pendingApproval: 25 }}
-      />,
-    )
-    expect(screen.getByText('54/60 units matched')).toBeInTheDocument()
-    expect(screen.getByText('25 transfers · 2 donor alerts')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Staff approval'))
-    expect(onNavigate).toHaveBeenCalledWith('transfers')
+  it('shows the five workflow stages with live counts', () => {
+    render(<WorkflowStages stats={{ stockUnits: 989, shortages: 4, hours: 72, plan: '54 of 60 units matched', donorCalls: 2, toApprove: 25 }} />)
+    const stages = within(screen.getByRole('list', { name: 'From stock to approval' })).getAllByRole('listitem')
+    expect(stages.map((s) => s.textContent)).toEqual([
+      '1. Stock989 units',
+      '2. Forecast4 likely shortages in 72 h',
+      '3. Plan54 of 60 units matched',
+      '4. Transfers and donor calls25 proposed transfers, 2 donor calls',
+      '5. Staff approval25 waiting',
+    ])
   })
 })

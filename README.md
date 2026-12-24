@@ -14,11 +14,11 @@ The intelligence is deterministic algorithms: min-cost max-flow, CP-SAT, weighte
 
 | # | Stage | What runs | Where in the UI |
 |---|---|---|---|
-| 1 | Inventory data | Stock by facility, component, ABO/Rh group, expiry and screening status | Stock & expiry |
-| 2 | Forecasting | Weighted moving average of daily usage, days of cover, shortage and wastage risk, held-out accuracy vs. a naive baseline | Forecast & risks |
-| 3 | Optimization engine | Min-cost max-flow over a layered graph with hard ABO/Rh rules, reserve floors, FEFO and traffic-aware ETAs | Overview → Recommended transfer plan |
-| 4 | Redistribution / donations | Transfer recommendations with per-source reasons; donor alerts for whatever remains unmet | Overview → Why this split? / Targeted donor alerts |
-| 5 | Staff approval | Source facility approves (fee or credit), then dispatch and receipt checklists | Transfer queue |
+| 1 | Inventory data | Stock by facility, component, ABO/Rh group, expiry and screening status | Stock |
+| 2 | Forecasting | Weighted moving average of daily usage, days of cover, shortage and wastage risk, held-out accuracy vs. a naive baseline | Planning → Forecast; Shortage forecast (hospitals and blood banks) |
+| 3 | Optimization engine | Min-cost max-flow over a layered graph with hard ABO/Rh rules, reserve floors, FEFO and traffic-aware ETAs | Planning → Current plan |
+| 4 | Redistribution / donations | Transfer recommendations with per-source reasons; donor alerts for whatever remains unmet | Planning → Current plan; Ask donors, on a request |
+| 5 | Staff approval | Source facility approves (fee or credit), then dispatch and receipt checklists | Home |
 
 ## How the optimizer works
 
@@ -133,13 +133,15 @@ make test-firestore  # backend suite against your Firebase project, in test_* co
 
 ## Demo walkthrough
 
-1. **Overview**: five-stage workflow counts, network stock, shortages, near-expiry units and the facility map.
-2. **Blood requests** (as a hospital): create a request.
-3. **Overview** (as network admin): *Find transfer plan* with min-cost max-flow, then review *Why this split?* (per-bank units, ETA, expiry and reason) and any **targeted donor alerts**.
-4. **Transfer queue** (as the source blood bank): approve with a fee or credit, dispatch, then receive as the hospital. Inventory and requests update.
-5. **Forecast & risks**: WMA forecast, days of cover and held-out accuracy vs. naive.
-6. **Digital twin & KPIs**: run a scenario and compare the five KPIs against the nearest-bank baseline. Toggle shadow mode.
-7. **Benchmarks**: single-shot seeded strategy comparison with CSV export.
+Each role opens on a Home page with only its own work. **Viewing as**, at the top right, switches between them. Pages that are needed less often are under **More**.
+
+1. **As a hospital, ask for blood**: Home → *Request blood*. Choose what you need, the blood group, the units and how soon. An emergency request is planned as soon as it is sent.
+2. **As the network admin, find stock** for requests that are not emergencies: Home → *Find transfers*. The plan opens under **Planning → Current plan**, with the reasons for each source, the map and the units that still have no source.
+3. **As the source blood bank, approve and send**: Home → *To approve*, then *To send*. The safety facts are beside the button. Charge the handling fee, or let the other site owe units.
+4. **As the hospital, confirm receipt**: Home → *On the way to you*. The units are added to the stock.
+5. **Ask donors** for units without a source: on the request, as the hospital or the network admin.
+6. **Look ahead** (network admin): **Planning → Forecast** for likely shortages, expiring stock and forecast accuracy, **Digital twin** for five scenarios scored on five KPIs, **Compare methods** for a seeded comparison with CSV export. **Test a disruption** makes a real new plan with slower traffic or a blocked route.
+7. **More → Network settings** (network admin): traffic and shadow mode.
 
 ## Project status
 

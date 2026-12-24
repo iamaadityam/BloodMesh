@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { OptimizationHighlight } from './components/OptimizationHighlight'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { InventoryView } from './components/InventoryView'
+import { TransferPanel } from './components/TransferTasks'
 import type { InstitutionSummary, InventoryBatch, OptimizationRunPayload } from './types/api'
 
 const MOCK_INSTITUTIONS: InstitutionSummary[] = [
@@ -84,36 +84,39 @@ const MOCK_RUN: OptimizationRunPayload = {
 }
 
 describe('BloodMesh Frontend Components', () => {
-  it('renders OptimizationHighlight with synthetic label, explanation, and approve action', () => {
+  it('renders a proposed transfer with the demo label, its checks, the planner’s note and the approve action', async () => {
     const onApprove = vi.fn().mockResolvedValue(undefined)
+    const nothing = vi.fn().mockResolvedValue(undefined)
     render(
-      <OptimizationHighlight
+      <TransferPanel
         role="NETWORK_ADMIN"
+        title="To approve"
         institutions={MOCK_INSTITUTIONS}
-        latestRun={MOCK_RUN}
-        history={[]}
-        running={false}
-        onRunOptimization={vi.fn()}
-        onSelectRunId={vi.fn()}
-        onApproveTransfer={onApprove}
-        onRejectTransfer={vi.fn()}
-        selectedTransferId={null}
-        onSelectTransferId={vi.fn()}
+        transfers={MOCK_RUN.transfers}
+        tasks={MOCK_RUN.transfers}
+        requests={[]}
+        openFirst
+        onApprove={onApprove}
+        onReject={nothing}
+        onCancel={nothing}
+        onDispatch={nothing}
+        onReceive={nothing}
       />,
     )
 
-    expect(screen.getByText('Recommended transfer plan')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'To approve' })).toBeInTheDocument()
     expect(screen.getByText('DEMO DATA')).toBeInTheDocument()
-    expect(screen.getByText('OPTIMAL')).toBeInTheDocument()
+    expect(screen.getByText('The safety check passed')).toBeInTheDocument()
     expect(
       screen.getByText(
         'Selected AIIMS Blood Bank for Safdarjung Hospital: 6 eligible unit(s), ETA 9 min.',
       ),
     ).toBeInTheDocument()
-    expect(screen.getByText('RESERVE_FLOOR')).toBeInTheDocument()
+    expect(screen.getByText('Reserve floor')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByText('Approve (Fee)'))
+    fireEvent.click(screen.getByRole('button', { name: 'Approve transfer' }))
     expect(onApprove).toHaveBeenCalledWith(10, 'FEE')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve transfer' })).toBeEnabled())
   })
 
   it('renders InventoryView with expiry coloring and filters', () => {
@@ -156,16 +159,78 @@ describe('BloodMesh Frontend Components', () => {
         actorInstitutionId={0}
         institutions={MOCK_INSTITUTIONS}
         batches={batches}
+        transfers={[]}
         onCreateBatch={vi.fn()}
         onPatchBatch={vi.fn()}
+        onSubmitFile={vi.fn()}
       />,
     )
 
-    expect(screen.getByText('18.0h (Critical)')).toBeInTheDocument()
-    expect(screen.getByText('15d (360h)')).toBeInTheDocument()
+    expect(screen.getByText('18 h left')).toBeInTheDocument()
+    expect(screen.getByText('15 days left')).toBeInTheDocument()
 
     fireEvent.click(screen.getByLabelText(/Expiring/i))
-    expect(screen.getByText('18.0h (Critical)')).toBeInTheDocument()
-    expect(screen.queryByText('15d (360h)')).not.toBeInTheDocument()
+    expect(screen.getByText('18 h left')).toBeInTheDocument()
+    expect(screen.queryByText('15 days left')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    fireEvent.change(screen.getByLabelText('Find a batch number'), { target: { value: '#2' } })
+    expect(screen.getByText('15 days left')).toBeInTheDocument()
+    expect(screen.queryByText('18 h left')).not.toBeInTheDocument()
+  })
+
+  it('names the places that hold units of a batch, for a recall, and saves only what changed', async () => {
+    const batch: InventoryBatch = {
+      id: 101,
+      institution_id: 1,
+      component: 'RBC',
+      blood_group: 'A+',
+      phenotype_tags: [],
+      quantity_total: 12,
+      quantity_available: 6,
+      quantity_reserved: 6,
+      screening_status: 'CLEARED',
+      collected_at: '2026-12-01T10:00:00',
+      expires_at: '2026-12-25T10:00:00',
+      hours_to_expiry: 360,
+      at_risk: false,
+    }
+    const onPatch = vi.fn().mockResolvedValue(undefined)
+    render(
+      <InventoryView
+        role="BLOOD_BANK"
+        actorInstitutionId={1}
+        institutions={MOCK_INSTITUTIONS}
+        batches={[batch]}
+        transfers={[{ ...MOCK_RUN.transfers[0], status: 'DISPATCHED' }, { ...MOCK_RUN.transfers[0], id: 11, status: 'REJECTED' }]}
+        onCreateBatch={vi.fn()}
+        onPatchBatch={onPatch}
+        onSubmitFile={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit batch 101' }))
+    expect(screen.getByText('On the way to Safdarjung Hospital. If you recall this batch, tell them now.')).toBeInTheDocument()
+    expect(screen.getByText('6 more are reserved for approved transfers.')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Release status', { selector: '#edit-status-101' }), { target: { value: 'QUARANTINED' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onPatch).toHaveBeenCalledWith(101, { screening_status: 'QUARANTINED' })
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit batch 101' })).not.toBeInTheDocument())
+  })
+
+  it('lets a hospital look at its stock but not change single batches', () => {
+    render(
+      <InventoryView
+        role="HOSPITAL"
+        actorInstitutionId={2}
+        institutions={MOCK_INSTITUTIONS}
+        batches={[]}
+        transfers={[]}
+        onCreateBatch={vi.fn()}
+        onPatchBatch={vi.fn()}
+        onSubmitFile={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Add stock' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update stock from a file' })).toBeInTheDocument()
   })
 })

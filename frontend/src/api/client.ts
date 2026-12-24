@@ -173,6 +173,7 @@ export const api = {
       urgency: Urgency
       required_by: string
       is_sos: boolean
+      required_phenotype_tags: string[]
     },
   ) {
     return request<BloodRequest | { request: BloodRequest; run: OptimizationRunPayload | SosPlan | null }>(

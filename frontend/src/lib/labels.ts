@@ -12,6 +12,8 @@ export type Tone = 'critical' | 'warn' | 'ok' | 'info' | 'neutral' | 'ink'
 
 export const BLOOD_GROUPS: BloodGroup[] = ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+']
 export const COMPONENTS: ComponentType[] = ['RBC', 'PLATELETS', 'PLASMA', 'CRYO']
+/** The components that the API forecasts. */
+export const FORECAST_COMPONENTS: ComponentType[] = ['RBC', 'PLATELETS']
 export const URGENCIES: Urgency[] = ['CRITICAL', 'URGENT', 'ROUTINE']
 export const SCREENING_STATUSES: ScreeningStatus[] = ['CLEARED', 'TESTING', 'QUARANTINED', 'REACTIVE']
 
@@ -21,6 +23,14 @@ export const COMPONENT_LABEL: Record<ComponentType, string> = {
   PLASMA: 'Plasma',
   CRYO: 'Cryo',
 }
+
+/** "O negative (O−)": in full where staff choose or confirm a group, because O− and O+ look alike in a list. */
+export const groupName = (group: BloodGroup) =>
+  `${group.slice(0, -1)} ${group.endsWith('-') ? 'negative' : 'positive'} (${group.replace('-', '−')})`
+
+/** "2 units of B+ platelets", for use inside a sentence. */
+export const bloodText = (units: number, group: BloodGroup, component: ComponentType) =>
+  `${units} ${units === 1 ? 'unit' : 'units'} of ${group.replace('-', '−')} ${(COMPONENT_LABEL[component] ?? component).toLowerCase()}`
 
 export const URGENCY_LABEL: Record<Urgency, string> = {
   CRITICAL: 'Critical',
@@ -197,3 +207,36 @@ export const unmetReason = (reason: string) =>
   })[reason] ?? reason
 
 export const codeLabel = sentence
+
+/** Why the API refused to approve or send a transfer, from backend/app/services/workflow.py. */
+const REFUSALS: Array<[string, string]> = [
+  ['Batch stock, expiry, or screening changed', 'its stock, expiry or release status has changed.'],
+  ['Reserved batch has changed', 'its stock, expiry or release status has changed.'],
+  ['The batch now has a different component or blood group', 'the batch now has a different component or blood group.'],
+  ['Request or phenotype eligibility changed', 'the units no longer have the typing that the request needs.'],
+  ['Blood-group compatibility changed', 'the blood groups no longer match.'],
+  ['Route, deadline, or expiry constraint changed', 'it would arrive too late, or too close to expiry.'],
+  ['Request demand is already allocated', 'other transfers already cover this request.'],
+  ['Source reserve would be breached', 'it would use units that the sender keeps in reserve.'],
+]
+
+/** Refusals that need a sentence of their own. Each comes with the page loaded again. */
+const MOVED_ON: Array<[string, string]> = [
+  ['Only recommended transfers can be', 'Someone has already decided on this transfer, or a newer plan replaced it.'],
+  ['Transfer cannot be changed from its current state', 'Someone has already decided on this transfer, or a newer plan replaced it.'],
+  ['A dispatched transfer cannot be', 'This transfer has already been sent, so it can no longer be stopped here. Contact the receiving facility.'],
+  ['Transfer must be approved before dispatch', 'This transfer is no longer waiting to be sent.'],
+  ['Transfer must be dispatched before receipt', 'This transfer is no longer on its way.'],
+  ['The record changed', 'Someone else changed this at the same time. The page now shows the latest. Check it, then try again.'],
+  ['available plus reserved cannot exceed total', 'This is more than the batch holds, counting the units reserved for approved transfers. Enter fewer units.'],
+]
+
+/** A refusal in words that staff can act on. Messages without a translation are shown as they are. */
+export const refusalText = (message: string) => {
+  const moved = MOVED_ON.find(([start]) => message.startsWith(start))
+  if (moved) return moved[1]
+  const known = REFUSALS.find(([start]) => message.startsWith(start))
+  if (!known) return message
+  const cancel = message.includes('Cancel this transfer')
+  return `This transfer cannot go ahead: ${known[1]} ${cancel ? 'Cancel it, so that' : 'If the units are still needed,'} the network admin ${cancel ? 'can' : 'has to'} find a new plan.`
+}

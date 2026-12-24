@@ -1,11 +1,15 @@
 import type { ComponentProps, ReactNode } from 'react'
 
-/** Label above a control. Pass the control's id as `htmlFor`. A hint gets the id `<htmlFor>-hint`, for the control's aria-describedby. */
-export function Field({ label, htmlFor, hint, className = '', children }: { label: string; htmlFor: string; hint?: ReactNode; className?: string; children: ReactNode }) {
+/**
+ * Label above a control. Pass the control's id as `htmlFor`. A hint gets the id `<htmlFor>-hint` and an
+ * error `<htmlFor>-error`, for the control's aria-describedby.
+ */
+export function Field({ label, htmlFor, hint, error, className = '', children }: { label: string; htmlFor: string; hint?: ReactNode; error?: string | false; className?: string; children: ReactNode }) {
   return (
     <div className={`bm-field ${className}`}>
       <label htmlFor={htmlFor}>{label}</label>
       {children}
+      {error && <span id={`${htmlFor}-error`} className="bm-field-error">{error}</span>}
       {hint && <span id={`${htmlFor}-hint`} className="bm-field-hint">{hint}</span>}
     </div>
   )

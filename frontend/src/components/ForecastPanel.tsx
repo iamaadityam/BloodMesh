@@ -3,7 +3,7 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import { api } from '../api/client'
 import { AXIS, CHART_GRID, CHART_INK, CHART_MUTED, COMPONENT_COLOR } from '../lib/chart'
 import { plural, shortDate } from '../lib/format'
-import { BLOOD_GROUPS, COMPONENT_LABEL, type Tone } from '../lib/labels'
+import { BLOOD_GROUPS, COMPONENT_LABEL, FORECAST_COMPONENTS, type Tone } from '../lib/labels'
 import type { ActorContext, BloodGroup, ComponentType, ForecastResponse, InstitutionSummary } from '../types/api'
 import { Badge, DemoBadge } from './ui/Badge'
 import { BloodGroupTag } from './ui/BloodGroupTag'
@@ -13,7 +13,6 @@ import { EmptyState, Panel } from './ui/Panel'
 import { TableWrap } from './ui/TableWrap'
 
 const HORIZON_DAYS = 7
-const FORECAST_COMPONENTS: ComponentType[] = ['RBC', 'PLATELETS']
 
 const RISK: Record<ForecastResponse['shortage_risk'], { label: string; tone: Tone }> = {
   HIGH: { label: 'High shortage risk', tone: 'critical' },
@@ -34,18 +33,21 @@ const asSentence = (message: string) => `${message.charAt(0).toUpperCase()}${mes
 export function ForecastPanel({
   actor,
   institutions,
+  start,
   refreshKey = 0,
 }: {
   actor: ActorContext
   institutions: InstitutionSummary[]
+  /** The largest likely shortage, which is what most people want to look at first. */
+  start?: { institution_id: number; component: ComponentType; blood_group: BloodGroup }
   /** Change this to load the forecast again, for example after a demo reset. */
   refreshKey?: number
 }) {
   const isAdmin = actor.role === 'NETWORK_ADMIN'
   const id = useId()
-  const [component, setComponent] = useState<ComponentType>('RBC')
-  const [group, setGroup] = useState<BloodGroup>('A+')
-  const [institutionId, setInstitutionId] = useState<number | null>(null)
+  const [component, setComponent] = useState<ComponentType>(start?.component ?? 'RBC')
+  const [group, setGroup] = useState<BloodGroup>(start?.blood_group ?? 'A+')
+  const [institutionId, setInstitutionId] = useState<number | null>(start?.institution_id ?? null)
   const [data, setData] = useState<ForecastResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -173,7 +175,7 @@ function Forecast({ data, loading, place }: { data: ForecastResponse; loading: b
           <div
             className="bm-chart"
             role="img"
-            aria-label={`Line chart of ${data.blood_group} ${component.toLowerCase()} issued per day, followed by the forecast. The values are listed under Daily figures.`}
+            aria-label={`Line chart of ${data.blood_group} ${component.toLowerCase()} issued per day, followed by the forecast. The values are listed under How good is this forecast.`}
           >
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={points} margin={{ top: 24, right: 12, bottom: 0, left: 0 }}>
@@ -203,7 +205,7 @@ function Forecast({ data, loading, place }: { data: ForecastResponse; loading: b
           </div>
 
           <p className="max-w-[78ch] text-[13px] text-ink-2">
-            <Accuracy evaluation={data.evaluation} />
+            The history is synthetic, so this says nothing about real-world accuracy.
           </p>
         </div>
 
@@ -229,7 +231,6 @@ function Accuracy({ evaluation }: { evaluation: ForecastResponse['evaluation'] }
       ) : (
         'There is not enough history yet to measure its error. '
       )}
-      The history is synthetic, so this says nothing about real-world accuracy.
     </>
   )
 }
@@ -273,7 +274,10 @@ function Fact({ label, value, children }: { label: string; value: string; childr
 function DailyFigures({ data }: { data: ForecastResponse }) {
   return (
     <details className="bm-disclosure">
-      <summary>Daily figures</summary>
+      <summary>How good is this forecast?</summary>
+      <p className="max-w-[78ch] text-ink-2">
+        <Accuracy evaluation={data.evaluation} />
+      </p>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-5 pt-2 pb-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div>
           <h3>Next {data.forecast.length} days</h3>

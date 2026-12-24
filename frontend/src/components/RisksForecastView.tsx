@@ -4,15 +4,17 @@ import type { ExpiringRiskItem, InstitutionSummary, ProjectedShortageItem, Risks
 import { Badge, DemoBadge } from './ui/Badge'
 import { BloodUnits } from './ui/BloodGroupTag'
 import { Button } from './ui/Button'
-import { Segments } from './ui/Field'
+import { Select } from './ui/Field'
 import { EmptyState, Panel } from './ui/Panel'
 import { TableWrap } from './ui/TableWrap'
 
 const HORIZONS = [24, 48, 72, 120]
-const FIRST_ROWS = 15
+const FIRST_ROWS = 10
 const MORE_ROWS = 50
 
 interface RisksForecastViewProps {
+  /** The admin sees what expires across the network. A facility finds its own on the stock page. */
+  showExpiring: boolean
   risks: RisksResponse | null
   institutions: InstitutionSummary[]
   /** The look-ahead time that `risks` was loaded for. */
@@ -22,11 +24,11 @@ interface RisksForecastViewProps {
   onChangeHorizon: (hours: number) => void
 }
 
-export function RisksForecastView({ risks, institutions, loadedHours, horizonHours, onChangeHorizon }: RisksForecastViewProps) {
+export function RisksForecastView({ showExpiring, risks, institutions, loadedHours, horizonHours, onChangeHorizon }: RisksForecastViewProps) {
   const facility = (id: number) => institutions.find((i) => i.id === id)?.name ?? `Facility #${id}`
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 sm:gap-7 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-5 sm:gap-7 ${showExpiring ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : ''}`}>
       <Shortages
         rows={risks?.projected_shortages ?? null}
         facility={facility}
@@ -34,7 +36,7 @@ export function RisksForecastView({ risks, institutions, loadedHours, horizonHou
         horizonHours={horizonHours}
         onChangeHorizon={onChangeHorizon}
       />
-      <Expiring rows={risks?.expiring ?? null} facility={facility} hours={loadedHours} />
+      {showExpiring && <Expiring rows={risks?.expiring ?? null} facility={facility} hours={loadedHours} />}
     </div>
   )
 }
@@ -57,36 +59,36 @@ function Shortages({
 
   return (
     <Panel
-      title="Projected shortages"
+      title="Likely shortages"
       tags={<DemoBadge />}
       note="Forecast demand plus each facility’s reserve, less its cleared units that are not reserved for a transfer. Largest first."
       flush
       actions={
-        <>
-          <span className="text-[13px] font-semibold text-ink-2" aria-hidden="true">Look ahead</span>
-          <Segments
-            label="Look ahead"
-            options={HORIZONS.map((h) => ({ value: h, label: `${h} h` }))}
+        <label className="flex items-center gap-2 font-semibold">
+          Look ahead
+          <Select
+            auto
             value={horizonHours}
-            onValue={onChangeHorizon}
+            onValue={(v) => onChangeHorizon(Number(v))}
+            options={HORIZONS.map((h) => ({ value: h, label: h === 24 ? '1 day' : `${h / 24} days` }))}
           />
-        </>
+        </label>
       }
     >
       {!rows ? (
         <Loading>Loading shortages…</Loading>
       ) : rows.length === 0 ? (
-        <EmptyState title={`No shortages projected in the next ${hours} hours`}>
+        <EmptyState title={`No shortages are likely in the next ${hours} hours`}>
           Current stock covers the forecast demand and each facility’s reserve.
           {hours < HORIZONS[HORIZONS.length - 1] && ' Choose a longer time to look further ahead.'}
         </EmptyState>
       ) : (
         <>
           <p className="px-[18px] pb-3 max-sm:px-4" aria-live="polite">
-            <strong>{plural(rows.length, 'projected shortage')}</strong> in the next {hours} hours,{' '}
+            <strong>{plural(rows.length, 'likely shortage')}</strong> in the next {hours} hours,{' '}
             {plural(units, 'unit')} in total.
           </p>
-          <TableWrap label="Projected shortages">
+          <TableWrap label="Likely shortages">
             <table className="bm-table bm-table-stack">
               <thead>
                 <tr>
@@ -132,7 +134,7 @@ function Expiring({ rows, facility, hours }: { rows: ExpiringRiskItem[] | null; 
       ) : rows.length === 0 ? (
         <EmptyState title={`No units to use or move in the next ${hours} hours`}>
           {hours < HORIZONS[HORIZONS.length - 1]
-            ? 'Choose a longer time under Projected shortages to look further ahead.'
+            ? 'Choose a longer time under Likely shortages to look further ahead.'
             : 'Batches appear here as their expiry date gets closer.'}
         </EmptyState>
       ) : (

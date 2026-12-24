@@ -1,50 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Menu, RefreshCw, X } from 'lucide-react'
-import { useHeldFocus } from '../lib/useHeldFocus'
+import { ChevronDown } from 'lucide-react'
+import { menuEntry, menuFor, type Page, type PageLink } from '../lib/pages'
 import type { ActorContext, HealthResponse, InstitutionSummary, Role } from '../types/api'
-
-export type NavTab =
-  | 'overview'
-  | 'inventory'
-  | 'requests'
-  | 'transfers'
-  | 'risks'
-  | 'benchmark'
-  | 'twin'
-
-const NAV_GROUPS: Array<{ label: string; items: Array<{ id: NavTab; label: string }> }> = [
-  {
-    label: 'Workspace',
-    items: [
-      { id: 'overview', label: 'Overview' },
-      { id: 'inventory', label: 'Stock & expiry' },
-      { id: 'requests', label: 'Blood requests' },
-      { id: 'transfers', label: 'Transfer queue' },
-    ],
-  },
-  {
-    label: 'Planning',
-    items: [
-      { id: 'risks', label: 'Forecast & risks' },
-      { id: 'twin', label: 'Digital twin' },
-      { id: 'benchmark', label: 'Benchmarks' },
-    ],
-  },
-]
+import { ConfirmButton } from './ui/Confirm'
 
 interface LayoutProps {
-  activeTab: NavTab
-  onSelectTab: (tab: NavTab) => void
-  /** Work waiting on a page, shown beside its name. */
-  counts?: Partial<Record<NavTab, { value: number; label: string }>>
+  page: Page
+  onSelectPage: (page: Page) => void
+  /** Work waiting on the home page, shown beside its name. */
+  waiting?: number
+  hasRequests: boolean
   actor: ActorContext
   onChangeActor: (next: ActorContext) => void
   institutions: InstitutionSummary[]
   /** Undefined until the first answer, null when the API could not be reached. */
   health: HealthResponse | null | undefined
-  /** Where the travel times on screen come from. */
-  travelTimes: string
-  onResetDemo: () => void
+  onResetDemo: () => Promise<void>
   resetting: boolean
   children: ReactNode
 }
@@ -65,165 +36,186 @@ function Wordmark() {
   )
 }
 
-export function Layout({
-  activeTab,
-  onSelectTab,
-  counts = {},
-  actor,
-  onChangeActor,
-  institutions,
-  health,
-  travelTimes,
-  onResetDemo,
-  resetting,
-  children,
-}: LayoutProps) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuButtonRef = useRef<HTMLButtonElement>(null)
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
+export function Layout({ page, onSelectPage, waiting = 0, hasRequests, actor, onChangeActor, institutions, health, onResetDemo, resetting, children }: LayoutProps) {
   const mainRef = useRef<HTMLElement>(null)
-  const resetButtonRef = useHeldFocus(resetting)
-  const connected = health?.status === 'ok'
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const menuButton = menuButtonRef.current
-    const previousOverflow = document.body.style.overflow
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false)
-    }
-    // The drawer only exists on narrow screens; widening the window must release the page.
-    const wide = window.matchMedia('(min-width: 1280px)')
-    const closeWhenWide = () => wide.matches && setMenuOpen(false)
-    document.body.style.overflow = 'hidden'
-    document.addEventListener('keydown', closeOnEscape)
-    wide.addEventListener('change', closeWhenWide)
-    closeButtonRef.current?.focus()
-    return () => {
-      document.body.style.overflow = previousOverflow
-      document.removeEventListener('keydown', closeOnEscape)
-      wide.removeEventListener('change', closeWhenWide)
-      menuButton?.focus()
-    }
-  }, [menuOpen])
+  const { main, more } = menuFor(actor.role, hasRequests)
+  const current = menuEntry(actor.role, page)
 
   const banks = institutions.filter((i) => i.type === 'BLOOD_BANK')
   const hospitals = institutions.filter((i) => i.type === 'HOSPITAL')
-  const isAdmin = actor.role === 'NETWORK_ADMIN'
   const viewer = `${actor.role}:${actor.institutionId}`
-  const listed = isAdmin || institutions.some((i) => i.id === actor.institutionId)
+  const listed = actor.role === 'NETWORK_ADMIN' || institutions.some((i) => i.id === actor.institutionId)
 
   const changeViewer = (value: string) => {
     const [role, id] = value.split(':')
     onChangeActor({ role: role as Role, institutionId: Number(id) })
   }
 
-  const selectTab = (tab: NavTab) => {
-    onSelectTab(tab)
-    setMenuOpen(false)
-    window.scrollTo({ top: 0 })
-  }
-
   return (
     <div className="bm-shell">
-      <a className="bm-skip" href="#main" inert={menuOpen} onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>
+      <a className="bm-skip" href="#main" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>
         Skip to content
       </a>
 
       <header className="bm-masthead">
         <Wordmark />
 
-        {menuOpen && (
-          <button type="button" className="bm-scrim" aria-label="Close menu" tabIndex={-1} onClick={() => setMenuOpen(false)} />
-        )}
+        <nav className="bm-nav" aria-label="Pages">
+          {main.map((item) => {
+            const active = current === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectPage(item.id)}
+                className={`bm-nav-item ${active ? 'is-active' : ''}`}
+                aria-current={active ? 'page' : undefined}
+              >
+                <span>{item.label}</span>
+                {item.id === 'home' && waiting > 0 && (
+                  <span className="bm-nav-count" title={`${waiting} waiting for you`}>
+                    {waiting}
+                    <span className="sr-only"> waiting for you</span>
+                  </span>
+                )}
+              </button>
+            )
+          })}
+          <MoreMenu
+            key={viewer}
+            items={more}
+            current={current}
+            onSelect={onSelectPage}
+            onReset={actor.role === 'NETWORK_ADMIN' ? onResetDemo : undefined}
+            resetting={resetting}
+          />
+        </nav>
 
-        <div className={`bm-drawer ${menuOpen ? 'is-open' : ''}`} id="site-menu">
-          <div className="bm-drawer-head">
-            <strong>Menu</strong>
-            <button ref={closeButtonRef} type="button" className="bm-btn bm-btn-quiet !text-white hover:!bg-white/10" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
-              <X size={20} aria-hidden="true" />
-            </button>
-          </div>
-
-          <nav className="bm-nav" aria-label="Pages">
-            {NAV_GROUPS.map((group, idx) => (
-              <div className="bm-nav-group" key={group.label}>
-                {idx > 0 && <span className="bm-nav-gap" aria-hidden="true" />}
-                <span className="bm-nav-group-label">{group.label}</span>
-                {group.items.map((item) => {
-                  const active = activeTab === item.id
-                  const count = counts[item.id]
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => selectTab(item.id)}
-                      className={`bm-nav-item ${active ? 'is-active' : ''}`}
-                      aria-current={active ? 'page' : undefined}
-                    >
-                      <span>{item.label}</span>
-                      {count != null && count.value > 0 && (
-                        <span className="bm-nav-count" title={`${count.value} ${count.label}`}>
-                          {count.value}
-                          <span className="sr-only"> {count.label}</span>
-                        </span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            ))}
-          </nav>
-
-          <div className="bm-viewer">
-            <label className="bm-viewer-label" htmlFor="demo-viewer">Viewing as</label>
-            <select id="demo-viewer" value={viewer} onChange={(e) => changeViewer(e.target.value)} className="bm-select">
-              <option value="NETWORK_ADMIN:0">Network admin</option>
-              {!listed && <option value={viewer}>Facility #{actor.institutionId}</option>}
-              <optgroup label="Blood bank teams">
-                {banks.map((i) => <option key={i.id} value={`BLOOD_BANK:${i.id}`}>{i.name}</option>)}
-              </optgroup>
-              <optgroup label="Hospital teams">
-                {hospitals.map((i) => <option key={i.id} value={`HOSPITAL:${i.id}`}>{i.name}</option>)}
-              </optgroup>
-            </select>
-          </div>
+        <div className="bm-viewer">
+          <label className="bm-viewer-label" htmlFor="demo-viewer">Viewing as</label>
+          <select id="demo-viewer" value={viewer} onChange={(e) => changeViewer(e.target.value)} className="bm-select">
+            <option value="NETWORK_ADMIN:0">Network admin</option>
+            {!listed && <option value={viewer}>Facility #{actor.institutionId}</option>}
+            <optgroup label="Blood bank teams">
+              {banks.map((i) => <option key={i.id} value={`BLOOD_BANK:${i.id}`}>{i.name}</option>)}
+            </optgroup>
+            <optgroup label="Hospital teams">
+              {hospitals.map((i) => <option key={i.id} value={`HOSPITAL:${i.id}`}>{i.name}</option>)}
+            </optgroup>
+          </select>
         </div>
-
-        <button
-          ref={menuButtonRef}
-          type="button"
-          className="bm-menu-button"
-          inert={menuOpen}
-          aria-label="Open menu"
-          aria-expanded={menuOpen}
-          aria-controls="site-menu"
-          onClick={() => setMenuOpen(true)}
-        >
-          <Menu size={22} aria-hidden="true" />
-        </button>
       </header>
 
-      <div className="bm-status-strip" role="note" inert={menuOpen}>
-        <span className="bm-connection">
-          <span className={`bm-dot ${connected ? '' : 'is-waiting'}`} aria-hidden="true" />
-          {connected ? 'Connected' : health === undefined ? 'Connecting…' : 'Not connected'}
-        </span>
-        <span>{travelTimes}</span>
-        <span>
-          <strong>Synthetic demo data.</strong> Staff approve every transfer. Clinical decisions stay with care teams.
-        </span>
-        {isAdmin && (
-          <button ref={resetButtonRef} type="button" onClick={onResetDemo} disabled={resetting} className="bm-link bm-reset">
-            <RefreshCw size={13} aria-hidden="true" className={resetting ? 'bm-spin' : ''} />
-            {resetting ? 'Resetting demo…' : 'Reset demo data'}
-          </button>
+      <div className="bm-status-strip" role="note">
+        {health === null && (
+          <span className="bm-connection">
+            <span className="bm-dot is-waiting" aria-hidden="true" />
+            Not connected. What you see may be out of date.
+          </span>
         )}
+        <span>
+          <strong>Demo with synthetic data.</strong> Staff approve every transfer. Clinical decisions stay with care teams.
+        </span>
       </div>
 
-      <main className="bm-main" id="main" ref={mainRef} tabIndex={-1} inert={menuOpen}>
+      <main className="bm-main" id="main" ref={mainRef} tabIndex={-1}>
         {children}
       </main>
+    </div>
+  )
+}
+
+/** The pages that a role needs less often. */
+function MoreMenu({
+  items,
+  current,
+  onSelect,
+  onReset,
+  resetting,
+}: {
+  items: PageLink[]
+  current: Page
+  onSelect: (page: Page) => void
+  /** Only the network admin can reset the demo. */
+  onReset?: () => Promise<void>
+  resetting: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const active = items.some((i) => i.id === current)
+
+  useEffect(() => {
+    if (!open) return
+    const closeOutside = (event: Event) => {
+      if (!boxRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      buttonRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('focusin', closeOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('focusin', closeOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [open])
+
+  return (
+    <div className="bm-more" ref={boxRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={`bm-nav-item ${active ? 'is-active' : ''}`}
+        aria-expanded={open}
+        aria-controls="more-pages"
+        onClick={() => setOpen(!open)}
+      >
+        More
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      <div id="more-pages" className="bm-more-menu" hidden={!open}>
+      <ul>
+        {items.map((item) => (
+          <li key={item.id}>
+            <button
+              type="button"
+              aria-current={item.id === current ? 'page' : undefined}
+              onClick={() => {
+                setOpen(false)
+                // The entry disappears with the menu. The new page then takes the focus.
+                buttonRef.current?.focus()
+                onSelect(item.id)
+              }}
+            >
+              {item.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {onReset && open && (
+        <div className="bm-more-reset">
+          <ConfirmButton
+            variant="quiet"
+            disabled={resetting}
+            question="Reset all demo data? Requests, plans, approvals and stock changes made since the start are removed."
+            confirm={resetting ? 'Resetting…' : 'Yes, reset it'}
+            keep="Keep it"
+            onConfirm={async () => {
+              await onReset()
+              setOpen(false)
+              buttonRef.current?.focus()
+            }}
+          >
+            Reset demo data
+          </ConfirmButton>
+        </div>
+      )}
+      </div>
     </div>
   )
 }

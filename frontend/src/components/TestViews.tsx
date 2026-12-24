@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Download, Info, Play } from 'lucide-react'
+import { ArrowRight, Download, Info } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { AXIS, CHART_GRID, CHART_INK, STRATEGY_COLOR } from '../lib/chart'
 import { inr, minutes, plural } from '../lib/format'
@@ -12,41 +12,18 @@ import type {
   CompatMode,
   DisruptionResponse,
   InstitutionSummary,
-  Role,
   TransferItem,
 } from '../types/api'
+import { AdvancedOptions } from './ui/Advanced'
 import { Badge, DemoBadge } from './ui/Badge'
 import { BloodUnits } from './ui/BloodGroupTag'
 import { Button } from './ui/Button'
 import { ChartTip } from './ui/ChartParts'
-import { Select } from './ui/Field'
-import { EmptyState, Panel } from './ui/Panel'
+import { Field, Select } from './ui/Field'
+import { Panel } from './ui/Panel'
 import { TableWrap } from './ui/TableWrap'
 
 type DisruptionType = 'BANK_DOWN' | 'TRAFFIC' | 'ROUTE_BLOCKED'
-
-interface BenchmarkScenarioViewProps {
-  role: Role
-  institutions: InstitutionSummary[]
-  benchmark: BenchmarkResponse | null
-  disruption: DisruptionResponse | null
-  runningBenchmark: boolean
-  runningDisruption: boolean
-  onRunBenchmark: (params: {
-    scenario: BenchmarkScenario
-    seeds: number
-    compat_mode: CompatMode
-    horizon_hours: number
-  }) => Promise<void>
-  onRunDisruption: (params: {
-    type: DisruptionType
-    institution_id?: number
-    from_id?: number
-    to_id?: number
-    traffic_multiplier?: number
-  }) => Promise<void>
-  onDownloadCsv: (benchmarkId: string) => Promise<void>
-}
 
 const SCENARIO_LABEL: Record<BenchmarkScenario, string> = {
   NORMAL: 'Typical day',
@@ -121,176 +98,179 @@ const spread = (m: Measure, s: BenchmarkStrategyResult) => {
   return min === max ? 'same every run' : `${m.format(min)} to ${m.format(max)}`
 }
 
-export function BenchmarkScenarioView({
-  role,
+const facilityOptions = (institutions: InstitutionSummary[]) => institutions.map((i) => ({ value: i.id, label: i.name }))
+
+/** Plans around something that goes wrong. Unlike the digital twin, this makes a real new plan. */
+export function DisruptionView({
   institutions,
+  result,
+  running,
+  onRun,
+}: {
+  institutions: InstitutionSummary[]
+  result: DisruptionResponse | null
+  running: boolean
+  onRun: (params: {
+    type: DisruptionType
+    institution_id?: number
+    from_id?: number
+    to_id?: number
+    traffic_multiplier?: number
+  }) => Promise<void>
+}) {
+  const [type, setType] = useState<DisruptionType>('TRAFFIC')
+  const [closedId, setClosedId] = useState<number>(institutions[0]?.id ?? 1)
+  const [traffic, setTraffic] = useState<number>(1.8)
+  const [fromId, setFromId] = useState<number>(institutions[0]?.id ?? 1)
+  const [toId, setToId] = useState<number>(institutions[1]?.id ?? 2)
+
+  return (
+    <Panel title="Test a disruption" tags={<DemoBadge />} ruled flush>
+      <div className="grid gap-4 px-[18px] py-4 max-sm:px-4">
+        <p className="bm-callout bm-callout-warn">
+          <Info size={16} aria-hidden="true" />
+          <span>
+            This makes a real new plan. It replaces transfers that nobody has approved yet, and it can start new calls for
+            donors.
+          </span>
+        </p>
+        <div className="bm-form-row">
+          <Field label="What goes wrong?" htmlFor="disruption-type">
+            <Select
+              id="disruption-type"
+              value={type}
+              onValue={(v) => setType(v as DisruptionType)}
+              options={[
+                { value: 'TRAFFIC', label: 'Heavy traffic' },
+                { value: 'BANK_DOWN', label: 'A facility is closed' },
+                { value: 'ROUTE_BLOCKED', label: 'A route is blocked' },
+              ]}
+            />
+          </Field>
+          {type === 'TRAFFIC' && (
+            <Field label="How much slower?" htmlFor="disruption-traffic">
+              <Select
+                id="disruption-traffic"
+                value={traffic}
+                onValue={(v) => setTraffic(Number(v))}
+                options={[1.5, 1.8, 2.5].map((m) => ({ value: m, label: `${m} times the travel time` }))}
+              />
+            </Field>
+          )}
+          {type === 'BANK_DOWN' && (
+            <Field label="Closed facility" htmlFor="disruption-facility">
+              <Select id="disruption-facility" value={closedId} onValue={(v) => setClosedId(Number(v))} options={facilityOptions(institutions)} />
+            </Field>
+          )}
+          {type === 'ROUTE_BLOCKED' && (
+            <>
+              <Field label="Route from" htmlFor="disruption-from">
+                <Select id="disruption-from" value={fromId} onValue={(v) => setFromId(Number(v))} options={facilityOptions(institutions)} />
+              </Field>
+              <Field label="Route to" htmlFor="disruption-to">
+                <Select id="disruption-to" value={toId} onValue={(v) => setToId(Number(v))} options={facilityOptions(institutions)} />
+              </Field>
+            </>
+          )}
+        </div>
+        <div className="bm-actions">
+          <Button
+            variant="primary"
+            disabled={running}
+            onClick={() =>
+              onRun({
+                type,
+                institution_id: type === 'BANK_DOWN' ? closedId : undefined,
+                traffic_multiplier: type === 'TRAFFIC' ? traffic : undefined,
+                from_id: type === 'ROUTE_BLOCKED' ? fromId : undefined,
+                to_id: type === 'ROUTE_BLOCKED' ? toId : undefined,
+              })
+            }
+          >
+            {running ? 'Making the plan…' : 'Make a new plan'}
+          </Button>
+        </div>
+      </div>
+      {running && <Working hasResult={result != null}>Making a new plan around the disruption.</Working>}
+      {result && <DisruptionResult result={result} institutions={institutions} />}
+    </Panel>
+  )
+}
+
+/** Runs every planning method on the same simulated requests. Live data does not change. */
+export function CompareView({
   benchmark,
-  disruption,
-  runningBenchmark,
-  runningDisruption,
-  onRunBenchmark,
-  onRunDisruption,
+  running,
+  onRun,
   onDownloadCsv,
-}: BenchmarkScenarioViewProps) {
+}: {
+  benchmark: BenchmarkResponse | null
+  running: boolean
+  onRun: (params: { scenario: BenchmarkScenario; seeds: number; compat_mode: CompatMode; horizon_hours: number }) => Promise<void>
+  onDownloadCsv: (benchmarkId: string) => Promise<void>
+}) {
   const [scenario, setScenario] = useState<BenchmarkScenario>('NORMAL')
   const [seeds, setSeeds] = useState<number>(5)
   const [compatMode, setCompatMode] = useState<CompatMode>('STRICT')
   const [horizonHours, setHorizonHours] = useState<number>(72)
 
-  const [disruptionType, setDisruptionType] = useState<DisruptionType>('TRAFFIC')
-  const [downBankId, setDownBankId] = useState<number>(institutions[0]?.id ?? 1)
-  const [trafficMult, setTrafficMult] = useState<number>(1.8)
-  const [fromId, setFromId] = useState<number>(institutions[0]?.id ?? 1)
-  const [toId, setToId] = useState<number>(institutions[1]?.id ?? 2)
-
-  const isAdmin = role === 'NETWORK_ADMIN'
-  const facilities = (prefix = '') => institutions.map((i) => ({ value: i.id, label: `${prefix}${i.name}` }))
-
-  const disruptionControls = (
-    <>
-      <Select
-        auto
-        aria-label="Disruption"
-        value={disruptionType}
-        onValue={(v) => setDisruptionType(v as DisruptionType)}
-        options={[
-          { value: 'TRAFFIC', label: 'Heavy traffic' },
-          { value: 'BANK_DOWN', label: 'Facility closed' },
-          { value: 'ROUTE_BLOCKED', label: 'Route blocked' },
-        ]}
-      />
-      {disruptionType === 'TRAFFIC' && (
-        <Select
-          auto
-          aria-label="Travel time increase"
-          value={trafficMult}
-          onValue={(v) => setTrafficMult(Number(v))}
-          options={[1.5, 1.8, 2.5].map((m) => ({ value: m, label: `${m} × travel time` }))}
-        />
-      )}
-      {disruptionType === 'BANK_DOWN' && (
-        <Select auto aria-label="Closed facility" value={downBankId} onValue={(v) => setDownBankId(Number(v))} options={facilities()} />
-      )}
-      {disruptionType === 'ROUTE_BLOCKED' && (
-        <>
-          <Select auto aria-label="Route from" value={fromId} onValue={(v) => setFromId(Number(v))} options={facilities('From: ')} />
-          <Select auto aria-label="Route to" value={toId} onValue={(v) => setToId(Number(v))} options={facilities('To: ')} />
-        </>
-      )}
-      <Button
-        variant="primary"
-        icon={<Play size={14} aria-hidden="true" />}
-        disabled={runningDisruption}
-        onClick={() =>
-          onRunDisruption({
-            type: disruptionType,
-            institution_id: disruptionType === 'BANK_DOWN' ? downBankId : undefined,
-            traffic_multiplier: disruptionType === 'TRAFFIC' ? trafficMult : undefined,
-            from_id: disruptionType === 'ROUTE_BLOCKED' ? fromId : undefined,
-            to_id: disruptionType === 'ROUTE_BLOCKED' ? toId : undefined,
-          })
-        }
-      >
-        {runningDisruption ? 'Simulating disruption…' : 'Simulate disruption'}
-      </Button>
-    </>
-  )
-
-  const benchmarkControls = (
-    <>
-      <Select
-        auto
-        aria-label="Scenario"
-        value={scenario}
-        onValue={(v) => setScenario(v as BenchmarkScenario)}
-        options={(Object.keys(SCENARIO_LABEL) as BenchmarkScenario[]).map((s) => ({ value: s, label: SCENARIO_LABEL[s] }))}
-      />
-      <Select
-        auto
-        aria-label="Simulated runs"
-        value={seeds}
-        onValue={(v) => setSeeds(Number(v))}
-        options={[5, 10, 20].map((n) => ({ value: n, label: `${n} runs` }))}
-      />
-      <Select
-        auto
-        aria-label="Blood group matching"
-        value={compatMode}
-        onValue={(v) => setCompatMode(v as CompatMode)}
-        options={(['STRICT', 'COMPATIBLE'] as CompatMode[]).map((c) => ({ value: c, label: COMPAT_LABEL[c] }))}
-      />
-      <Select
-        auto
-        aria-label="Expiry period"
-        value={horizonHours}
-        onValue={(v) => setHorizonHours(Number(v))}
-        options={[
-          { value: 72, label: 'Expiry within 3 days' },
-          { value: 168, label: 'Expiry within 7 days' },
-        ]}
-      />
-      <Button
-        variant="primary"
-        icon={<Play size={14} aria-hidden="true" />}
-        disabled={runningBenchmark}
-        onClick={() => onRunBenchmark({ scenario, seeds, compat_mode: compatMode, horizon_hours: horizonHours })}
-      >
-        {runningBenchmark ? 'Comparing strategies…' : 'Compare strategies'}
-      </Button>
-    </>
-  )
-
   return (
-    <div className="bm-stack">
-      <Panel
-        title="Test a disruption"
-        tags={<DemoBadge />}
-        note="Makes a new plan as if the disruption had happened. The new plan replaces any transfers still waiting for approval, and it can raise donor alerts."
-        actions={isAdmin && disruptionControls}
-        ruled
-        flush
-      >
-        {!isAdmin && <NotAllowed>A disruption replans the whole network, so only a network admin can simulate one.</NotAllowed>}
-        {isAdmin && runningDisruption && <Working hasResult={disruption != null}>Making a new plan around the disruption.</Working>}
-        {isAdmin && disruption ? (
-          <DisruptionResult result={disruption} institutions={institutions} />
-        ) : (
-          isAdmin &&
-          !runningDisruption && (
-            <EmptyState title="No disruption simulated yet">
-              Choose what goes wrong, then simulate it to see which transfers would be added, dropped or changed.
-            </EmptyState>
-          )
-        )}
-      </Panel>
-
-      <Panel
-        title="Compare planning strategies"
-        tags={<DemoBadge />}
-        note="Every strategy plans the same simulated requests from the same stock. Live stock, requests and plans do not change."
-        actions={isAdmin && benchmarkControls}
-        ruled
-        flush
-      >
-        {!isAdmin && <NotAllowed>A comparison plans for the whole network, so only a network admin can run one.</NotAllowed>}
-        {isAdmin && runningBenchmark && <Working hasResult={benchmark != null}>Planning the same requests with each strategy.</Working>}
-        {isAdmin && benchmark ? (
-          <BenchmarkResults benchmark={benchmark} onDownloadCsv={onDownloadCsv} />
-        ) : (
-          isAdmin &&
-          !runningBenchmark && (
-            <EmptyState title="No comparison yet">
-              Choose a scenario, then compare the strategies on units matched, expiry, travel time and cost.
-            </EmptyState>
-          )
-        )}
-      </Panel>
-    </div>
+    <Panel
+      title="Compare planning methods"
+      tags={<DemoBadge />}
+      note="Every method plans the same simulated requests from the same stock. Live stock, requests and plans do not change."
+      ruled
+      flush
+    >
+      <div className="grid gap-4 px-[18px] pt-4 max-sm:px-4">
+        <div className="bm-form-row items-end">
+          <Field label="Scenario" htmlFor="compare-scenario">
+            <Select
+              id="compare-scenario"
+              value={scenario}
+              onValue={(v) => setScenario(v as BenchmarkScenario)}
+              options={(Object.keys(SCENARIO_LABEL) as BenchmarkScenario[]).map((s) => ({ value: s, label: SCENARIO_LABEL[s] }))}
+            />
+          </Field>
+          <div className="bm-actions">
+            <Button
+              variant="primary"
+              disabled={running}
+              onClick={() => onRun({ scenario, seeds, compat_mode: compatMode, horizon_hours: horizonHours })}
+            >
+              {running ? 'Comparing…' : 'Run the comparison'}
+            </Button>
+          </div>
+        </div>
+        <AdvancedOptions>
+          <Field label="Simulated runs" htmlFor="compare-runs">
+            <Select id="compare-runs" value={seeds} onValue={(v) => setSeeds(Number(v))} options={[5, 10, 20].map((n) => ({ value: n, label: `${n} runs` }))} />
+          </Field>
+          <Field label="Blood group matching" htmlFor="compare-matching">
+            <Select
+              id="compare-matching"
+              value={compatMode}
+              onValue={(v) => setCompatMode(v as CompatMode)}
+              options={(['STRICT', 'COMPATIBLE'] as CompatMode[]).map((c) => ({ value: c, label: COMPAT_LABEL[c] }))}
+            />
+          </Field>
+          <Field label="Expiry period" htmlFor="compare-expiry">
+            <Select
+              id="compare-expiry"
+              value={horizonHours}
+              onValue={(v) => setHorizonHours(Number(v))}
+              options={[
+                { value: 72, label: 'Within 3 days' },
+                { value: 168, label: 'Within 7 days' },
+              ]}
+            />
+          </Field>
+        </AdvancedOptions>
+      </div>
+      {running && <Working hasResult={benchmark != null}>Planning the same requests with each method.</Working>}
+      {benchmark && <BenchmarkResults benchmark={benchmark} onDownloadCsv={onDownloadCsv} />}
+    </Panel>
   )
-}
-
-function NotAllowed({ children }: { children: string }) {
-  return <p className="px-[18px] py-5 text-ink-2 max-sm:px-4">{children}</p>
 }
 
 function Working({ hasResult, children }: { hasResult: boolean; children: string }) {
@@ -366,8 +346,8 @@ function DisruptionResult({ result, institutions }: { result: DisruptionResponse
         <p className="bm-callout">
           <Info size={16} aria-hidden="true" />
           <span>
-            This plan is now the one waiting for approval. To plan for normal conditions again, use Find transfer plan on
-            the overview.
+            This plan is now the one waiting for approval. To plan for normal conditions again, choose Find a new plan
+            under Current plan.
           </span>
         </p>
       </div>
@@ -457,7 +437,7 @@ function BenchmarkResults({ benchmark, onDownloadCsv }: { benchmark: BenchmarkRe
         <p className="max-w-[90ch]">
           The smaller figures are the lowest and highest result across the runs. Units expiring unused reach their expiry
           date within the chosen period without being matched.
-          {tied.length > 0 && ` All strategies scored the same on ${tied.join(', ')}.`}
+          {tied.length > 0 && ` All methods scored the same on ${tied.join(', ')}.`}
           {notes.length > 0 && ` ${notes.join(' ')}`}
         </p>
       </div>
@@ -484,7 +464,7 @@ function MeasureChart({ measure: m, strategies }: { measure: Measure; strategies
       <h3>
         {m.label} <span className="font-normal text-ink-2">({m.chartUnit})</span>
       </h3>
-      <div className="mt-2 h-[210px]" role="img" aria-label={`Bar chart: ${m.label.toLowerCase()} for each strategy. The table below lists the values.`}>
+      <div className="mt-2 h-[210px]" role="img" aria-label={`Bar chart: ${m.label.toLowerCase()} for each planning method. The table below lists the values.`}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} layout="vertical" margin={{ top: 0, right: 62, bottom: 0, left: 0 }}>
             <CartesianGrid stroke={CHART_GRID} horizontal={false} />
@@ -523,11 +503,11 @@ function BenchmarkTable({ strategies }: { strategies: BenchmarkStrategyResult[] 
     }),
   )
   return (
-    <TableWrap label="Results for each strategy" className="border-t border-rule">
+    <TableWrap label="Results for each planning method" className="border-t border-rule">
       <table className="bm-table bm-table-stack">
         <thead>
           <tr>
-            <th>Strategy</th>
+            <th>Planning method</th>
             {MEASURES.map((m) => <th key={m.key} className="is-num">{m.label}</th>)}
           </tr>
         </thead>
