@@ -143,10 +143,7 @@ def run_benchmark(
                     distances.append(route["distance_km"])
                     etas.append(route["eta_minutes"])
                     shipment_pairs.add((b["institution_id"], r["institution_id"]))
-                if (
-                    state["now"].timestamp() + route["eta_minutes"] * 60
-                    > r["required_by"].timestamp()
-                ):
+                if state["now"] + timedelta(minutes=route["eta_minutes"]) > r["required_by"]:
                     late += x["quantity"]
             expiry_cutoff = state["now"] + timedelta(hours=horizon_hours)
             expired = sum(

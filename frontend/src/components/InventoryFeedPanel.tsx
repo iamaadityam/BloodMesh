@@ -14,11 +14,21 @@ const SAMPLE = [
 ].join('\n')
 
 /** Reasons the feed endpoint in backend/app/main.py gives for skipping a row, in words staff can act on. */
-const rowError = (error: string) => {
+const rowError = (reason: string) => {
+  const [error, saved] = reason.split('; screening status saved')
+  return saved === undefined ? refusal(error) : `${refusal(error)} Its new release status was saved.`
+}
+
+const refusal = (error: string) => {
   if (/validation error/i.test(error)) return 'A value is missing or not recognised. Check the codes, quantity and dates.'
   if (error === 'expiry before collection') return 'The expiry must be after the collection time.'
+  if (error === 'batch listed twice in this file') return 'This batch is in the file more than once. Its quantity and dates come from the first row.'
+  if (error === 'collection in the future') return 'The collection time is in the future.'
   if (error === 'quantity below units reserved for approved transfers') {
     return 'The quantity is lower than the units already reserved for approved transfers.'
+  }
+  if (error === 'component or blood group differs from units in an approved transfer') {
+    return 'Units of this batch are in an approved transfer, so its component and blood group cannot change.'
   }
   return error
 }
@@ -77,7 +87,7 @@ export function InventoryFeedPanel({
         <Field
           label="Stock file (CSV)"
           htmlFor="feed-csv"
-          hint="These are sample rows. Replace them with your own and keep the first line, which names the columns. Give times in UTC: an offset such as +05:30 is ignored."
+          hint="These are sample rows. Replace them with your own and keep the first line, which names the columns. Times without an offset such as +05:30 are read as UTC. A new batch without a screening status is saved as still in testing."
         >
           <textarea
             id="feed-csv"

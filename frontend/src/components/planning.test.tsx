@@ -49,6 +49,8 @@ const transfer = (over: Partial<TransferItem> = {}): TransferItem => ({
   request_ids: [201],
   distance_km: 2.1,
   eta_minutes: 9,
+  routing_source: 'demo_estimate',
+  units_unusable: 0,
   planned_dispatch_at: '2026-12-09T10:00:00',
   expected_arrival_at: '2026-12-09T10:09:00',
   expiry_margin_hours: 48.5,
@@ -241,6 +243,8 @@ describe('what each viewer sees', () => {
     status: 'OPEN',
     is_sos: true,
   }
+  /** The API answers a hospital's SOS with its own part of the new plan only. */
+  const ownPart = (transfers: TransferItem[], unmet = 0) => ({ id: 'run-sos', transfers, unmet: unmet ? [{ request_id: 77, quantity: unmet }] : [] })
   /** What the API answers when a record changed in the meantime. */
   const refuse = (message: string) => new Response(JSON.stringify({ error: { code: 'conflict', message, details: null } }), { status: 409 })
 
@@ -254,8 +258,7 @@ describe('what each viewer sees', () => {
     serve((path, method, viewer) => {
       if (path === '/api/requests' && method === 'POST') {
         transfers = [{ ...old, status: 'EXPIRED' }, mine, theirs]
-        // The API answers a hospital with the whole network's plan.
-        return { request: sosRequest, run: { ...run('run-sos', [mine, theirs]), unmet: [{ request_id: 77, quantity: 16 }] } }
+        return { request: sosRequest, run: ownPart([mine], 16) }
       }
       if (path === '/api/transfers') return scoped(transfers, viewer)
       if (path === '/api/optimization/latest') return run('run-old', [old])
@@ -281,7 +284,7 @@ describe('what each viewer sees', () => {
       if (path === '/api/transfers' && !sent) return [transfer({ id: 9, run_id: 'run-old' })]
       if (path === '/api/requests' && method === 'POST') {
         sent = true
-        return { request: sosRequest, run: run('run-sos', [mine, transfer({ id: 12, run_id: 'run-sos', destination_id: 3 })]) }
+        return { request: sosRequest, run: ownPart([mine]) }
       }
       if (path === '/api/optimization/latest') return run('run-old', [])
       return sent ? new Error('offline') : undefined
@@ -292,7 +295,7 @@ describe('what each viewer sees', () => {
     await sendSos()
     expect(await screen.findByText(/could not be refreshed: offline/)).toBeInTheDocument()
     expect(screen.getByRole('article', { name: 'Transfer 11' })).toBeInTheDocument()
-    // The new plan replaced the earlier proposal, and its other transfer goes to another hospital.
+    // The new plan replaced the earlier proposal.
     expect(screen.getByText('1 awaiting review')).toBeInTheDocument()
     expect(screen.getByText('Not connected')).toBeInTheDocument()
   })
@@ -309,7 +312,7 @@ describe('what each viewer sees', () => {
     await sendSos()
     viewAs('HOSPITAL:3')
     await screen.findByText('Requests by deadline')
-    finish({ request: sosRequest, run: run('run-sos', [transfer({ id: 11, run_id: 'run-sos' })]) })
+    finish({ request: sosRequest, run: ownPart([transfer({ id: 11, run_id: 'run-sos' })]) })
 
     expect(await screen.findByText('SOS request #77 created for City Hospital.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Blood requests' })).toBeInTheDocument()
@@ -336,6 +339,7 @@ describe('what each viewer sees', () => {
     expect(screen.getByText('1 transfer to review')).toBeInTheDocument()
     expect(screen.queryByText(/units matched/)).not.toBeInTheDocument()
     expect(screen.queryByText('Why this split?')).not.toBeInTheDocument()
+    expect(screen.getByText('Expiring within 72 hours').closest('button')).toHaveTextContent('hours3units')
 
     viewAs('HOSPITAL:2')
     expect(await screen.findByText('No current transfers for your facility')).toBeInTheDocument()
@@ -493,6 +497,49 @@ describe('what each viewer sees', () => {
     expect(await screen.findByText('Estimated travel times')).toBeInTheDocument()
   })
 
+  it('tells a facility which travel times its own transfers were planned with', async () => {
+    const moves = [transfer({ routing_source: 'estimate_fallback' })]
+    serve((path) => {
+      if (path === '/api/health') return { status: 'ok', routing_source: 'google_live', demo_mode: true }
+      if (path === '/api/transfers') return moves
+      if (path === '/api/optimization/latest') return { ...run('run-1', moves), routing_source: 'estimate_fallback' }
+    })
+    render(<App />)
+    expect(await screen.findByText('Estimated travel times')).toBeInTheDocument()
+    for (const viewer of ['HOSPITAL:2', 'BLOOD_BANK:1']) {
+      viewAs(viewer)
+      await screen.findByRole('article', { name: 'Transfer 10' })
+      expect(screen.getByText('Estimated travel times')).toBeInTheDocument()
+    }
+    viewAs('HOSPITAL:3')
+    moves.push(transfer({ id: 11, destination_id: 3, routing_source: 'google_live' }))
+    viewAs('HOSPITAL:2')
+    viewAs('HOSPITAL:3')
+    expect(await screen.findByText('Live travel times')).toBeInTheDocument()
+  })
+
+  it.each([
+    [3, 'The request stays open.'],
+    [-1, 'The deadline has passed, so create a new request if you still need blood.'],
+  ])('tells the hospital that units it received cannot be used (%i hours before the deadline)', async (hours, advice) => {
+    let row = transfer({ status: 'DISPATCHED' })
+    const request = { ...sosRequest, id: 201, required_by: new Date(Date.now() + hours * 3_600_000).toISOString().slice(0, 19) }
+    serve((path) => {
+      if (path === '/api/transfers') return [row]
+      if (path === '/api/requests') return [request]
+      if (path === '/api/transfers/10/receive') return (row = { ...row, status: 'RECEIVED', units_unusable: 4 })
+      if (path === '/api/optimization/latest') return run('run-1', [])
+    })
+    render(<App />)
+    await screen.findByText(/of 6 units matched/)
+    viewAs('HOSPITAL:2')
+    fireEvent.click(await screen.findByRole('button', { name: 'Transfer queue' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm receipt' }))
+    expect(
+      await screen.findByText(`Transfer #10 received, but 4 units cannot be used for this request. Check their release status and expiry. ${advice}`),
+    ).toBeInTheDocument()
+  })
+
   it('leaves out a simulation that a reset of the demo data has made out of date', async () => {
     const finish: Record<string, (reply: unknown) => void> = {}
     serve((path) => {
@@ -519,7 +566,7 @@ describe('what each viewer sees', () => {
   it('says that an SOS request got nothing, whatever the plan does for older requests', async () => {
     serve((path, method) => {
       if (path === '/api/requests' && method === 'POST')
-        return { request: sosRequest, run: { ...run('run-sos', [transfer({ id: 11, run_id: 'run-sos' })]), unmet: [{ request_id: 77, quantity: 20 }] } }
+        return { request: sosRequest, run: ownPart([transfer({ id: 11, run_id: 'run-sos' })], 20) }
       if (path === '/api/optimization/latest') return run('run-old', [])
     })
     render(<App />)
@@ -527,6 +574,75 @@ describe('what each viewer sees', () => {
     viewAs('HOSPITAL:2')
     await sendSos()
     expect(await screen.findByText(/#77 created\. The new plan found no stock for it, so 20 units are still needed/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['HOSPITAL:2', 'Ask the network admin to find a transfer plan'],
+    ['NETWORK_ADMIN:0', 'Choose “Find transfer plan” to plan it'],
+  ])('says that an SOS request is saved when the API could not plan it (%s)', async (viewer, advice) => {
+    serve((path, method) => {
+      if (path === '/api/requests' && method === 'POST') return { request: sosRequest, run: null }
+      if (path === '/api/optimization/latest') return run('run-old', [])
+    })
+    render(<App />)
+    await screen.findByText(/of 6 units matched/)
+    viewAs(viewer)
+    if (viewer === 'NETWORK_ADMIN:0') fireEvent.click(screen.getByRole('button', { name: 'Blood requests' }))
+    await sendSos()
+    const message = await screen.findByText(/SOS request #77 for City Hospital is saved, but no transfer is planned for it\. Do not send it again/)
+    expect(message).toHaveTextContent(advice)
+  })
+
+  it('says that an SOS request is planned when another plan already covers it', async () => {
+    serve((path, method) => {
+      if (path === '/api/requests' && method === 'POST') return { request: sosRequest, run: null }
+      if (path === '/api/transfers') return [transfer({ request_ids: [77] })]
+      if (path === '/api/optimization/latest') return run('run-old', [])
+    })
+    render(<App />)
+    await screen.findByText(/of 6 units matched/)
+    viewAs('HOSPITAL:2')
+    await sendSos()
+    expect(await screen.findByText(/SOS request #77 for City Hospital is saved, and a transfer plan includes units for it/)).toBeInTheDocument()
+    expect(screen.queryByText(/no transfer is planned/)).not.toBeInTheDocument()
+  })
+
+  it('shows the admin neither the old plan nor a hospital’s part of the new one', async () => {
+    let sent = false
+    serve((path, method) => {
+      if (path === '/api/requests' && method === 'POST') {
+        sent = true
+        return { request: sosRequest, run: ownPart([transfer({ id: 11, run_id: 'run-sos' })], 20) }
+      }
+      if (path === '/api/optimization/latest') return sent ? new Error('offline') : run('run-old', [])
+    })
+    render(<App />)
+    await screen.findByText(/of 6 units matched/)
+    viewAs('HOSPITAL:2')
+    await sendSos()
+    await screen.findByText(/found no stock for it/)
+    viewAs('NETWORK_ADMIN:0')
+    expect(await screen.findByText('Not available')).toBeInTheDocument()
+    expect(screen.queryByText(/units matched/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'Transfer 11' })).not.toBeInTheDocument()
+  })
+
+  it('loads the whole plan for the admin after a hospital’s SOS replaced it', async () => {
+    let latest = run('run-old', [])
+    serve((path, method) => {
+      if (path === '/api/requests' && method === 'POST') {
+        latest = { ...run('run-sos', []), totals: { ...latest.totals, requested: 26 } }
+        return { request: sosRequest, run: ownPart([], 20) }
+      }
+      if (path === '/api/optimization/latest') return latest
+    })
+    render(<App />)
+    await screen.findByText(/of 6 units matched/)
+    viewAs('HOSPITAL:2')
+    await sendSos()
+    await screen.findByText(/found no stock for it/)
+    viewAs('NETWORK_ADMIN:0')
+    expect(await screen.findByText(/of 26 units matched/)).toBeInTheDocument()
   })
 
   describe('an SOS request whose answer is a failure', () => {
@@ -815,15 +931,15 @@ describe('what each viewer sees', () => {
     await waitFor(() => expect(screen.queryByText(/now the one waiting for approval/)).not.toBeInTheDocument())
   })
 
-  it('says that the traffic setting has no effect when live travel times are in use', async () => {
+  it('says that a new traffic setting needs a new plan, also with live travel times', async () => {
     serve((path, method) => {
       if (path === '/api/health') return { status: 'ok', routing_source: 'google_live', demo_mode: true }
       if (path === '/api/network/settings' && method === 'PUT') return { shadow_mode: false, traffic_multiplier: 2, blocked_routes: [], storage_backend: 'memory' }
     })
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Digital twin' }))
-    expect(await screen.findByText(/Has no effect now, because live travel times are in use/)).toBeInTheDocument()
+    expect(await screen.findByText(/Lengthens the travel times used in new plans/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '2 × normal' }))
-    expect(await screen.findByText(/set to ×2\. It has no effect while live travel times are in use/)).toBeInTheDocument()
+    expect(await screen.findByText(/set to ×2\. Re-run the plan to use new travel times/)).toBeInTheDocument()
   })
 })

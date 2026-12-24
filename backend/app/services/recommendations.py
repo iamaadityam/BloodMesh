@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+from datetime import datetime
+
 from backend.app.compatibility import RBC_DONORS
 from backend.app.enums import BloodGroup, CompatMode, Component
-from backend.app.models.entities import DonorAlert
+from backend.app.models.entities import BloodRequest, DonorAlert, Transfer
 
 GLOBAL_STRATEGIES = {"BLOODMESH", "MIN_COST_FLOW"}
 
@@ -104,18 +107,20 @@ def collection_sites(state: dict, institution_id: int, limit: int = 2) -> list[d
 
 
 def raise_donor_alerts(db, run_id: str, unmet: list[dict], state: dict, mode: CompatMode) -> list:
-    """Open (or refresh) one donor alert per request the network could not cover."""
-    open_alerts = {a.request_id: a for a in db.find(DonorAlert, status="OPEN")}
+    """Open (or refresh) one donor alert per request the network could not cover.
+
+    A plan never closes an alert, because its transfers may still be rejected. An alert counts as
+    covered once approved transfers meet the request: see current_donor_alerts().
+    """
+    open_alerts = {a.request_id: a for a in db.all(DonorAlert, fresh=True) if a.status == "OPEN"}
+    requests = {r["id"]: r for r in state["requests"]}
     touched = []
-    covered = {u["request_id"] for u in unmet}
     for u in unmet:
+        request = requests[u["request_id"]]
+        if request["required_by"] <= state["now"]:
+            continue  # stock is not what is missing, and donors would come too late
         sites = collection_sites(state, u["institution_id"])
         groups = eligible_donor_groups(u["component"], u["blood_group"], mode)
-        reason = (
-            f"Network stock cannot cover {u['quantity']} {u['blood_group']} {u['component']} "
-            f"unit(s) after reserve floors and compatibility rules; call eligible donors "
-            f"({', '.join(groups)}) at the nearest collection site."
-        )
         alert = open_alerts.get(u["request_id"])
         if alert is None:
             alert = DonorAlert(request_id=u["request_id"])
@@ -124,17 +129,66 @@ def raise_donor_alerts(db, run_id: str, unmet: list[dict], state: dict, mode: Co
         alert.component = u["component"]
         alert.blood_group = u["blood_group"]
         alert.eligible_donor_groups = groups
+        alert.required_phenotype_tags = request["required_phenotype_tags"] or []
         alert.units_needed = u["quantity"]
         alert.urgency = u["urgency"]
-        alert.reason = reason
+        alert.reason = _shortage(alert, u["quantity"])
         alert.run_id = run_id
         alert.details = {"collection_sites": sites}
         touched.append(alert)
-    # Demand now covered by redistribution: close stale alerts automatically.
-    for rid, alert in open_alerts.items():
-        if rid not in covered:
-            alert.status = "COVERED"
     return touched
+
+
+def _shortage(alert: DonorAlert, units: int) -> str:
+    donors = ", ".join(alert.eligible_donor_groups)
+    if alert.required_phenotype_tags:
+        donors += f"; must also be {', '.join(alert.required_phenotype_tags)}"
+    return (
+        f"Network stock cannot cover {units} {alert.blood_group} {alert.component} "
+        f"unit(s) after reserve floors and compatibility rules; call eligible donors "
+        f"({donors}) at the nearest collection site."
+    )
+
+
+def current_donor_alerts(db) -> list[dict]:
+    """Every donor alert, with the units its request still misses now."""
+    approved: dict[int, int] = defaultdict(int)
+    proposed: dict[int, int] = defaultdict(int)
+    for t in db.all(Transfer):
+        units = (
+            approved
+            if t.status in ("APPROVED", "DISPATCHED")
+            else proposed
+            if t.status == "RECOMMENDED"
+            else None
+        )
+        if units is not None:
+            for a in t.allocation or []:
+                units[a["request_id"]] += a["quantity"]
+    requests = {r.id: r for r in db.all(BloodRequest)}
+    now = datetime.utcnow()
+    out = []
+    for alert in db.all(DonorAlert):
+        row = donor_alert_json(alert)
+        r = requests.get(alert.request_id)
+        if alert.status == "OPEN" and r:
+            missing = max(0, r.quantity_requested - r.quantity_fulfilled - approved[r.id])
+            planned = min(missing, proposed[r.id])
+            row["units_needed"] = missing - planned
+            row["units_awaiting_approval"] = planned
+            if not missing:
+                row["status"] = "COVERED"
+            elif r.required_by <= now:
+                row["status"] = "EXPIRED"
+            elif planned == missing:
+                row["reason"] = (
+                    f"Proposed transfers cover the {missing} unit(s) this request still needs, "
+                    f"but nobody has approved them yet."
+                )
+            else:
+                row["reason"] = _shortage(alert, missing - planned)
+        out.append(row)
+    return out
 
 
 def donor_alert_json(a: DonorAlert) -> dict:
@@ -145,7 +199,9 @@ def donor_alert_json(a: DonorAlert) -> dict:
         "component": a.component,
         "blood_group": a.blood_group,
         "eligible_donor_groups": a.eligible_donor_groups,
+        "required_phenotype_tags": a.required_phenotype_tags,
         "units_needed": a.units_needed,
+        "units_awaiting_approval": 0,
         "urgency": a.urgency,
         "reason": a.reason,
         "status": a.status,

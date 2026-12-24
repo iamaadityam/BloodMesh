@@ -189,10 +189,11 @@ export const rejectionLabel = (reason: string) => {
   return FACILITY_CHECKS.has(reason) ? text : `At least one batch ruled out: ${text.charAt(0).toLowerCase()}${text.slice(1)}`
 }
 
-/** The planner sends this one sentence for every request it leaves short, whatever the strategy. */
+/** The planner sends one of these sentences for every request it leaves short, whatever the strategy. */
 export const unmetReason = (reason: string) =>
-  reason === 'No eligible feasible supply for remaining demand'
-    ? 'This plan found no stock it could send for these units.'
-    : reason
+  ({
+    'No eligible feasible supply for remaining demand': 'This plan found no stock it could send for these units.',
+    'The deadline has passed': 'The deadline has passed. If the units are still needed, create a new request.',
+  })[reason] ?? reason
 
 export const codeLabel = sentence

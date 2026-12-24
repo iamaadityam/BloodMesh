@@ -203,6 +203,12 @@ def test_hospital_reads_and_creates_only_own_requests(api):
     assert (
         sos.status_code == 200 and set(sos.json()) == {"request", "run"} and sos.json()["run"]["id"]
     )
+    result = sos.json()
+    assert result["request"]["is_sos"] is True
+    assert result["request"]["institution_id"] == 2
+    # A hospital gets its own part of the plan, without the network's figures.
+    assert not {"totals", "diagnostics"} & set(result["run"])
+    assert all(t["destination_id"] == 2 for t in result["run"]["transfers"])
 
 
 def test_hospital_inventory_and_transfer_visibility_are_scoped(api):

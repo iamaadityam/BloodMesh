@@ -42,6 +42,26 @@ class InventoryBatch:
     screening_status: str = "CLEARED"
     source_batch_id: int | None = None
     external_ref: str | None = None  # id from an institution's own inventory system (feeds)
+    # A feed's own count goes on including units that were sent through this app until the
+    # institution takes them off. A fall of the count before they left does not show that it has:
+    # it may be units used on site. So the stock shown can be too low, but not too high.
+    feed_quantity: int | None = None  # the count in the last feed row for this batch
+    feed_baseline: int = 0  # that count when units last left
+    units_sent: int = 0  # units that it still included then
+
+    def still_counted(self, count: int) -> int:
+        """Units that were sent from here, but that a feed row with this count still includes."""
+        return max(0, self.units_sent - max(0, self.feed_baseline - count))
+
+    def send(self, units: int) -> None:
+        """Take reserved units out of stock."""
+        if self.external_ref:  # no other batch has a count that could still include them
+            if self.feed_quantity is None:
+                self.feed_quantity = self.quantity_total
+            self.units_sent = self.still_counted(self.feed_quantity) + units
+            self.feed_baseline = self.feed_quantity
+        self.quantity_reserved -= units
+        self.quantity_total -= units
 
     def validate(self) -> None:
         if min(self.quantity_total, self.quantity_available, self.quantity_reserved) < 0:
@@ -80,6 +100,8 @@ class BloodRequest:
     status: str = "OPEN"
     is_sos: bool = False
     created_at: datetime = field(default_factory=_utcnow)
+    # Goes up with every approval, so that two approvals for one request cannot both be saved.
+    approvals: int = 0
 
 
 @dataclass
@@ -127,6 +149,9 @@ class Transfer:
     version: int = 1
     dispatched_at: datetime | None = None
     received_at: datetime | None = None
+    routing_source: str = ""  # where the travel time came from
+    # Units that no longer suited the request on arrival: recalled, expired or without its tags.
+    units_unusable: int = 0
 
 
 @dataclass
@@ -183,6 +208,7 @@ class DonorAlert:
     component: str = "RBC"
     blood_group: str = "O+"
     eligible_donor_groups: list[str] = field(default_factory=list)
+    required_phenotype_tags: list[str] = field(default_factory=list)
     units_needed: int = 0
     urgency: str = "URGENT"
     reason: str = ""
@@ -202,6 +228,15 @@ class NetworkSettings:
     blocked_routes: list[str] = field(default_factory=list)
     traffic_multiplier: float = 1.0
     shadow_mode: bool = False
+
+
+@dataclass
+class Marker:
+    """Written by changes that must not overlap, such as plans: the second to save conflicts."""
+
+    __collection__ = "markers"
+    id: str | None = None
+    count: int = 0
 
 
 @dataclass
@@ -225,5 +260,6 @@ ALL_MODELS = (
     ConsumptionSeries,
     DonorAlert,
     NetworkSettings,
+    Marker,
     BenchmarkResult,
 )

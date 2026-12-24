@@ -1,6 +1,9 @@
+import logging
 from collections import defaultdict
 from dataclasses import asdict
 from datetime import datetime
+
+import httpx
 
 from backend.app.forecasting.methods import weighted_moving_average
 from backend.app.models.entities import (
@@ -13,12 +16,17 @@ from backend.app.models.entities import (
 )
 from backend.app.routing.provider import DemoRoutesProvider
 
+logger = logging.getLogger(__name__)
+
+# The service failed, or it answered with something that is not a route matrix.
+ROUTING_FAILURES = (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError)
+
 
 def as_dict(row):
     return asdict(row)
 
 
-def build_state(db, provider=None, blocked=None, traffic_multiplier=1.0):
+def build_state(db, provider=None, blocked=None, traffic_multiplier=1.0, fresh=False):
     now = datetime.utcnow()
     institutions = {
         i.id: {
@@ -33,10 +41,18 @@ def build_state(db, provider=None, blocked=None, traffic_multiplier=1.0):
         }
         for i in db.all(Institution)
     }
+    # Before the batches: an approval after this read then changes a transfer that a new plan
+    # replaces, so that plan conflicts and starts again instead of counting its units twice.
+    active = defaultdict(int)
+    for t in db.all(Transfer, fresh=fresh):
+        if t.status not in ("APPROVED", "DISPATCHED"):
+            continue
+        for a in t.allocation or []:
+            active[a["request_id"]] += a["quantity"]
     batches = []
     stock = defaultdict(int)
     reserves = defaultdict(int)
-    for b in db.all(InventoryBatch):
+    for b in db.all(InventoryBatch, fresh=fresh):
         row = as_dict(b)
         batches.append(row)
         if b.screening_status == "CLEARED" and b.expires_at > now:
@@ -45,14 +61,8 @@ def build_state(db, provider=None, blocked=None, traffic_multiplier=1.0):
         reserves[(p.institution_id, p.component, p.blood_group)] += (
             p.minimum_reserve + p.safety_buffer
         )
-    active = defaultdict(int)
-    for t in db.all(Transfer):
-        if t.status not in ("APPROVED", "DISPATCHED"):
-            continue
-        for a in t.allocation or []:
-            active[a["request_id"]] += a["quantity"]
     reqs = []
-    for r in db.all(BloodRequest):
+    for r in db.all(BloodRequest, fresh=fresh):
         if r.status not in ("OPEN", "PARTIAL"):
             continue
         d = as_dict(r)
@@ -75,11 +85,19 @@ def build_state(db, provider=None, blocked=None, traffic_multiplier=1.0):
             and i["licence_valid"]
             and i["transport_available"]
         ]
-        matrix = provider.route_matrix_sync(candidates)
+        try:
+            matrix = provider.route_matrix_sync(candidates)
+        except ROUTING_FAILURES as exc:
+            # Not the message: it can hold the address that was called.
+            logger.warning("Live travel times failed (%s), using estimates", type(exc).__name__)
+            fallback = DemoRoutesProvider(blocked, traffic_multiplier)
+            fallback.routing_source = "estimate_fallback"
+            return build_state(db, fallback, blocked, traffic_multiplier, fresh)
         for pair, route in matrix.items():
             routes[pair] = {
                 "distance_km": route.distance_km,
-                "eta_minutes": route.eta_minutes,
+                # The estimates already include the network's traffic setting.
+                "eta_minutes": max(1, round(route.eta_minutes * traffic_multiplier)),
                 "routing_source": route.routing_source,
                 "allowed": route.allowed,
                 "reason": route.reason,

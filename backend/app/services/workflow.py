@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime, timedelta
 
 from backend.app.compatibility import group_compatible
@@ -60,18 +61,56 @@ def transfer_json(t):
         "explanation": t.explanation,
         "checks": t.checks,
         "alternatives_rejected": t.alternatives_rejected,
+        "routing_source": t.routing_source,
+        "units_unusable": t.units_unusable,
     }
 
 
-def _active_reserved(db, request_id, exclude=None):
-    total = 0
-    for t in db.all(Transfer):
-        if t.status not in ("APPROVED", "DISPATCHED"):
-            continue
-        if exclude is not None and t.id == exclude:
-            continue
-        total += sum(a["quantity"] for a in (t.allocation or []) if a["request_id"] == request_id)
-    return total
+def _stale(message):
+    return WorkflowError(409, "stale_recommendation", message)
+
+
+def _check_facilities(db, t):
+    for site, name in ((t.source_id, "Source"), (t.destination_id, "Destination")):
+        inst = db.get(Institution, site)
+        if (
+            not inst
+            or inst.operating_status != "OPERATIONAL"
+            or not inst.licence_valid
+            or not inst.transport_available
+        ):
+            raise _stale(f"{name} institution is no longer eligible")
+
+
+def _check_line(t, b, r, mode, now):
+    """Rules for one batch and request, at approval and again when the units leave."""
+    if (
+        not b
+        or not r
+        or b.institution_id != t.source_id
+        or r.institution_id != t.destination_id
+        or b.screening_status != "CLEARED"
+        or b.expires_at <= now
+    ):
+        raise _stale("Batch stock, expiry, or screening changed")
+    if (b.component, b.blood_group) != (t.component, t.blood_group):
+        raise _stale("The batch now has a different component or blood group")
+    if b.component != r.component or not set(r.required_phenotype_tags or []) <= set(
+        b.phenotype_tags or []
+    ):
+        raise _stale("Request or phenotype eligibility changed")
+    if not group_compatible(
+        Component(b.component), BloodGroup(b.blood_group), BloodGroup(r.blood_group), mode
+    ):
+        raise _stale("Blood-group compatibility changed")
+    cfg = COMPONENT_CONFIG[Component(b.component)]
+    arrival = now + timedelta(minutes=t.eta_minutes)
+    if (
+        t.eta_minutes > cfg.max_transit_hours * 60
+        or arrival > r.required_by
+        or b.expires_at < arrival + timedelta(hours=cfg.receiving_buffer_hours)
+    ):
+        raise _stale("Route, deadline, or expiry constraint changed")
 
 
 def _guard(db, t, role, institution_id):
@@ -95,91 +134,56 @@ def approve(db, transfer_id, settlement, role, institution_id):
     if t.status != "RECOMMENDED":
         raise WorkflowError(409, "invalid_state", "Only recommended transfers can be approved")
     now = datetime.utcnow()
-    run = db.get(OptimizationRun, t.run_id)
-    mode = CompatMode(run.compat_mode)
-    src = db.get(Institution, t.source_id)
-    dest = db.get(Institution, t.destination_id)
-    if (
-        not src
-        or src.operating_status != "OPERATIONAL"
-        or not src.licence_valid
-        or not src.transport_available
-    ):
-        raise WorkflowError(409, "stale_recommendation", "Source institution is no longer eligible")
-    if (
-        not dest
-        or dest.operating_status != "OPERATIONAL"
-        or not dest.licence_valid
-        or not dest.transport_available
-    ):
-        raise WorkflowError(
-            409, "stale_recommendation", "Destination institution is no longer eligible"
-        )
+    mode = CompatMode(db.get(OptimizationRun, t.run_id).compat_mode)
+    _check_facilities(db, t)
     allocations = t.allocation or []
     if not allocations:
-        raise WorkflowError(409, "stale_recommendation", "Transfer has no allocation detail")
-    by_source = {}
+        raise _stale("Transfer has no allocation detail")
+    from_batch = defaultdict(int)
+    for_request = defaultdict(int)
     for a in allocations:
         b = db.get(InventoryBatch, a["batch_id"])
         r = db.get(BloodRequest, a["request_id"])
-        if (
-            not b
-            or not r
-            or r.status not in ("OPEN", "PARTIAL")
-            or b.institution_id != t.source_id
-            or b.screening_status != "CLEARED"
-            or b.expires_at <= now
-            or b.quantity_available < a["quantity"]
+        _check_line(t, b, r, mode, now)
+        from_batch[b.id] += a["quantity"]
+        for_request[r.id] += a["quantity"]
+        if r.status not in ("OPEN", "PARTIAL") or b.quantity_available < from_batch[b.id]:
+            raise _stale("Batch stock, expiry, or screening changed")
+    # The commit checks every record that was read with get() or watch(). An approval that gets in
+    # first has changed one of them, so this one fails instead of using the same units twice.
+    committed = defaultdict(int)
+    for other in db.all(Transfer, fresh=True):
+        if other.id != t.id and other.status in ("APPROVED", "DISPATCHED"):
+            for a in other.allocation or []:
+                committed[a["request_id"]] += a["quantity"]
+    for request_id, qty in for_request.items():
+        r = db.get(BloodRequest, request_id)
+        if r.quantity_fulfilled + committed[r.id] + qty > r.quantity_requested:
+            raise _stale("Request demand is already allocated")
+    available = 0
+    for b in db.all(InventoryBatch, fresh=True):
+        if (b.institution_id, b.component, b.blood_group) != (
+            t.source_id,
+            t.component,
+            t.blood_group,
         ):
-            raise WorkflowError(
-                409, "stale_recommendation", "Batch stock, expiry, or screening changed"
-            )
-        if b.component != r.component or not set(r.required_phenotype_tags or []) <= set(
-            b.phenotype_tags or []
-        ):
-            raise WorkflowError(
-                409, "stale_recommendation", "Request or phenotype eligibility changed"
-            )
-        if not group_compatible(
-            Component(b.component), BloodGroup(b.blood_group), BloodGroup(r.blood_group), mode
-        ):
-            raise WorkflowError(409, "stale_recommendation", "Blood-group compatibility changed")
-        route_minutes = t.eta_minutes
-        arrival = now + timedelta(minutes=route_minutes)
-        cfg = COMPONENT_CONFIG[Component(b.component)]
-        if (
-            route_minutes > cfg.max_transit_hours * 60
-            or arrival > r.required_by
-            or b.expires_at < arrival + timedelta(hours=cfg.receiving_buffer_hours)
-        ):
-            raise WorkflowError(
-                409, "stale_recommendation", "Route, deadline, or expiry constraint changed"
-            )
-        active = _active_reserved(db, r.id, t.id)
-        if (
-            r.quantity_fulfilled
-            + active
-            + sum(x["quantity"] for x in allocations if x["request_id"] == r.id)
-            > r.quantity_requested
-        ):
-            raise WorkflowError(409, "stale_recommendation", "Request demand is already allocated")
-        key = (b.institution_id, b.component, b.blood_group)
-        by_source[key] = by_source.get(key, 0) + a["quantity"]
-    for (iid, comp, group), qty in by_source.items():
-        available = sum(
-            b.quantity_available
-            for b in db.query(InventoryBatch)
-            .filter_by(institution_id=iid, component=comp, blood_group=group)
-            .all()
+            continue
+        db.watch(b)
+        if b.screening_status == "CLEARED" and b.expires_at > now:
+            available += b.quantity_available
+    floor = sum(
+        p.minimum_reserve + p.safety_buffer
+        for p in db.find(
+            ReservePolicy,
+            institution_id=t.source_id,
+            component=t.component,
+            blood_group=t.blood_group,
         )
-        policy = (
-            db.query(ReservePolicy)
-            .filter_by(institution_id=iid, component=comp, blood_group=group)
-            .all()
-        )
-        floor = sum(p.minimum_reserve + p.safety_buffer for p in policy)
-        if available - qty < floor:
-            raise WorkflowError(409, "stale_recommendation", "Source reserve would be breached")
+    )
+    if available - sum(from_batch.values()) < floor:
+        raise _stale("Source reserve would be breached")
+    for request_id in for_request:
+        db.get(BloodRequest, request_id).approvals += 1
     for a in allocations:
         b = db.get(InventoryBatch, a["batch_id"])
         b.quantity_available -= a["quantity"]
@@ -237,14 +241,20 @@ def finish(db, transfer_id, operation, checklist, role, institution_id):
             raise WorkflowError(
                 422, "checklist_incomplete", "All dispatch checklist items must pass"
             )
-        for a in t.allocation:
-            b = db.get(InventoryBatch, a["batch_id"])
-            if not b or b.quantity_reserved < a["quantity"] or b.quantity_total < a["quantity"]:
-                raise WorkflowError(409, "stale_recommendation", "Reserved batch has changed")
-            b.quantity_reserved -= a["quantity"]
-            b.quantity_total -= a["quantity"]
+        now = datetime.utcnow()
+        try:
+            _check_facilities(db, t)
+            mode = CompatMode(db.get(OptimizationRun, t.run_id).compat_mode)
+            for a in t.allocation:
+                b = db.get(InventoryBatch, a["batch_id"])
+                _check_line(t, b, db.get(BloodRequest, a["request_id"]), mode, now)
+                if b.quantity_reserved < a["quantity"] or b.quantity_total < a["quantity"]:
+                    raise _stale("Reserved batch has changed")
+                b.send(a["quantity"])
+        except WorkflowError as exc:
+            raise _stale(f"{exc.message}. Cancel this transfer and find a new plan.") from exc
         t.status = "DISPATCHED"
-        t.dispatched_at = datetime.utcnow()
+        t.dispatched_at = now
         t.version += 1
         audit(db, role, institution_id, "DISPATCH", "transfer", t.id, {"checklist": checklist})
     else:
@@ -260,6 +270,7 @@ def finish(db, transfer_id, operation, checklist, role, institution_id):
         dest = db.get(Institution, t.destination_id)
         if not dest:
             raise WorkflowError(409, "invalid_state", "Destination institution no longer exists")
+        now = datetime.utcnow()
         for a in t.allocation:
             origin = db.get(InventoryBatch, a["batch_id"])
             if not origin:
@@ -268,8 +279,8 @@ def finish(db, transfer_id, operation, checklist, role, institution_id):
             db.add(
                 InventoryBatch(
                     institution_id=t.destination_id,
-                    component=origin.component,
-                    blood_group=origin.blood_group,
+                    component=t.component,
+                    blood_group=t.blood_group,
                     phenotype_tags=origin.phenotype_tags,
                     quantity_total=qty,
                     quantity_available=qty,
@@ -281,15 +292,22 @@ def finish(db, transfer_id, operation, checklist, role, institution_id):
                 )
             )
             req = db.get(BloodRequest, a["request_id"])
-            if req:
+            if (
+                origin.screening_status != "CLEARED"
+                or origin.expires_at <= now
+                or not set(req.required_phenotype_tags if req else []) <= set(origin.phenotype_tags)
+            ):
+                t.units_unusable += qty  # the request stays open, so the next plan replaces them
+            elif req:
                 req.quantity_fulfilled += qty
                 req.status = (
                     "FULFILLED" if req.quantity_fulfilled >= req.quantity_requested else "PARTIAL"
                 )
         t.status = "RECEIVED"
-        t.received_at = datetime.utcnow()
+        t.received_at = now
         t.version += 1
-        audit(db, role, institution_id, "RECEIVE", "transfer", t.id, {"checklist": checklist})
+        details = {"checklist": checklist, "units_unusable": t.units_unusable}
+        audit(db, role, institution_id, "RECEIVE", "transfer", t.id, details)
     db.commit()
     db.refresh(t)
     return t
@@ -318,9 +336,9 @@ def stop(db, transfer_id, operation, reason, role, institution_id):
             if b:
                 b.quantity_reserved -= a["quantity"]
                 b.quantity_available += a["quantity"]
-        ledger = db.query(LedgerEntry).filter_by(transfer_id=t.id).first()
-        if ledger:
-            db.delete(ledger)
+        for entry in db.all(LedgerEntry, fresh=True):
+            if entry.transfer_id == t.id:
+                db.delete(entry)
     t.status = terminal
     t.version += 1
     audit(db, role, institution_id, operation.upper(), "transfer", t.id, {"reason": reason})

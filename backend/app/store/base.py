@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+# Firestore refuses larger transactions. The memory store applies the same limit.
+MAX_TX_WRITES = 500
+
 
 class ConflictError(Exception):
     """A document changed between read and commit (optimistic concurrency failure)."""
@@ -23,7 +26,8 @@ class Store(Protocol):
 
     def get(self, collection: str, doc_id: str) -> dict | None: ...
 
-    def list(self, collection: str) -> list[dict]: ...
+    def list(self, collection: str, fresh: bool = False) -> list[dict]:
+        """All documents. ``fresh`` skips any cache, to see what other servers have just saved."""
 
     def commit(self, writes: list[Write], expect: dict[tuple[str, str], int | None]) -> None:
         """Apply writes atomically.

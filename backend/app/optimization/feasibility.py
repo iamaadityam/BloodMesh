@@ -1,5 +1,7 @@
 """Pure-Python hard constraints shared by every strategy and the independent plan audit."""
 
+from datetime import timedelta
+
 from backend.app.compatibility import group_compatible
 from backend.app.config import COMPONENT_CONFIG
 from backend.app.enums import BloodGroup, CompatMode, Component
@@ -11,15 +13,16 @@ def check_candidate(batch: dict, request: dict, state: dict, mode: CompatMode) -
     destination = state["institutions"].get(request["institution_id"], {})
     component = Component(batch["component"])
     route = state["routes"].get((batch["institution_id"], request["institution_id"]), {})
-    arrival = now.timestamp() + route.get("eta_minutes", 0) * 60
-    expiry = batch["expires_at"].timestamp()
+    # No timestamp() here: it fails on dates that are far away, and one such date stops every plan.
+    arrival = now + timedelta(minutes=route.get("eta_minutes", 0))
+    expiry = batch["expires_at"]
     cfg = COMPONENT_CONFIG[component]
     tags_ok = set(request.get("required_phenotype_tags", [])) <= set(
         batch.get("phenotype_tags", [])
     )
     checks = [
         ("screening_cleared", batch["screening_status"] == "CLEARED", batch["screening_status"]),
-        ("batch_unexpired", expiry > now.timestamp(), batch["expires_at"].isoformat()),
+        ("batch_unexpired", expiry > now, expiry.isoformat()),
         (
             "source_operational_licensed",
             source.get("operating_status") == "OPERATIONAL"
@@ -58,13 +61,13 @@ def check_candidate(batch: dict, request: dict, state: dict, mode: CompatMode) -
         ),
         (
             "deadline",
-            arrival <= request["required_by"].timestamp(),
+            arrival <= request["required_by"],
             request["required_by"].isoformat(),
         ),
         (
             "expiry_through_transit_buffer",
-            expiry >= arrival + cfg.receiving_buffer_hours * 3600,
-            batch["expires_at"].isoformat(),
+            expiry >= arrival + timedelta(hours=cfg.receiving_buffer_hours),
+            expiry.isoformat(),
         ),
         (
             "positive_available_stock",
@@ -76,7 +79,7 @@ def check_candidate(batch: dict, request: dict, state: dict, mode: CompatMode) -
     stock = state["stock"].get(stock_key, 0)
     reserve = state["reserves"].get(stock_key, 0)
     checks.append(("source_reserve", stock - reserve > 0, f"stock={stock}, reserve={reserve}"))
-    margin = (expiry - arrival) / 3600
+    margin = (expiry - arrival).total_seconds() / 3600
     if margin <= 72:
         demand = state.get("daily_demand", {}).get(
             (request["institution_id"], request["component"], request["blood_group"]), 0

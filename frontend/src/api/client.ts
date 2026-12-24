@@ -23,6 +23,7 @@ import type {
   RisksResponse,
   ScreeningStatus,
   Settlement,
+  SosPlan,
   Strategy,
   TransferItem,
   TwinResponse,
@@ -133,7 +134,6 @@ export const api = {
       component: ComponentType
       blood_group: BloodGroup
       quantity: number
-      collected_at: string
       expires_at?: string
       screening_status?: ScreeningStatus
     },
@@ -175,7 +175,7 @@ export const api = {
       is_sos: boolean
     },
   ) {
-    return request<BloodRequest | { request: BloodRequest; run: OptimizationRunPayload }>(
+    return request<BloodRequest | { request: BloodRequest; run: OptimizationRunPayload | SosPlan | null }>(
       '/api/requests',
       actor,
       {

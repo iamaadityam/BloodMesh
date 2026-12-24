@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { MapPin } from 'lucide-react'
 import { restoreFocus } from '../lib/dom'
-import { minutes } from '../lib/format'
+import { minutes, plural } from '../lib/format'
 import { URGENCY_LABEL, URGENCY_TONE, phenotypes } from '../lib/labels'
-import type { BloodRequest, DonorAlert, InstitutionSummary, Role } from '../types/api'
+import type { DonorAlert, InstitutionSummary, Role } from '../types/api'
 import { Badge } from './ui/Badge'
 import { BloodUnits } from './ui/BloodGroupTag'
 import { Button } from './ui/Button'
@@ -11,15 +11,12 @@ import { EmptyState, Panel } from './ui/Panel'
 
 export function DonorAlertsPanel({
   alerts,
-  requests = [],
   institutions,
   role,
   actorInstitutionId,
   onUpdate,
 }: {
   alerts: DonorAlert[]
-  /** Used for the phenotype a patient needs, which the alert itself does not carry. */
-  requests?: BloodRequest[]
   institutions: InstitutionSummary[]
   role: Role
   actorInstitutionId: number
@@ -60,14 +57,24 @@ export function DonorAlertsPanel({
           {alerts.map((a) => (
             <li key={a.id} tabIndex={-1} className="grid gap-2 px-[18px] py-4 max-sm:px-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <BloodUnits group={a.blood_group} component={a.component} units={a.units_needed} />
+                <BloodUnits group={a.blood_group} component={a.component} units={a.units_needed || a.units_awaiting_approval} />
                 <Badge tone={URGENCY_TONE[a.urgency]}>{URGENCY_LABEL[a.urgency]}</Badge>
               </div>
               <p>For {name(a.institution_id)}</p>
+              {a.units_awaiting_approval > 0 && (
+                <p className="font-semibold">
+                  {a.units_needed > 0
+                    ? `Proposed transfers cover ${plural(a.units_awaiting_approval, 'more unit')}, if they are approved.`
+                    : 'Proposed transfers cover these units. This alert closes once they are approved.'}
+                </p>
+              )}
               <p className="text-ink-2">
                 Donors who can give: <strong className="text-ink">{a.eligible_donor_groups.join(', ')}</strong>
               </p>
-              <PhenotypeNeed request={requests.find((r) => r.id === a.request_id)} />
+              {/* The donor groups come from the blood group alone. */}
+              {a.required_phenotype_tags.length > 0 && (
+                <p className="font-semibold text-critical">Donors must also match: {phenotypes(a.required_phenotype_tags)}</p>
+              )}
               {a.collection_sites.length > 0 && (
                 <ul className="grid gap-1 text-ink-2">
                   {a.collection_sites.map((s) => (
@@ -92,17 +99,5 @@ export function DonorAlertsPanel({
         </ul>
       )}
     </Panel>
-  )
-}
-
-/** The donor groups above come from the blood group alone, so any extra typing the patient needs is said here. */
-function PhenotypeNeed({ request }: { request?: BloodRequest }) {
-  // A blood bank cannot see other sites' requests, so it is told to ask.
-  if (!request) return <p className="text-ink-2">Ask the hospital if the patient needs a specific phenotype.</p>
-  if (request.required_phenotype_tags.length === 0) return null
-  return (
-    <p className="font-semibold text-critical">
-      Donors must also match: {phenotypes(request.required_phenotype_tags)}
-    </p>
   )
 }
