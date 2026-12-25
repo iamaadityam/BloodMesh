@@ -3,7 +3,7 @@ import { AlertTriangle, Check, ClipboardList, Clock, Truck } from 'lucide-react'
 import { restoreFocus } from '../lib/dom'
 import { byWhen, dateTime, parseUtc, plural, remaining } from '../lib/format'
 import { URGENCY_LABEL, URGENCY_TONE, phenotypes } from '../lib/labels'
-import { closedReason, coSuppliersOf, coverOf, hoursLeft, isOverdue, isPast, isTooLate, lateUnits, liveFor, partsOf, travelText } from '../lib/tasks'
+import { closedReason, coSuppliersOf, coverOf, hoursLeft, isOverdue, isPast, isSearched, isTooLate, lateUnits, liveFor, partsOf, travelText } from '../lib/tasks'
 import type { BloodRequest, DonorAlert, InstitutionSummary, OptimizationRunPayload, Role, TransferItem } from '../types/api'
 import { DonorCall, type UpdateAlert } from './DonorCall'
 import { CoverBar } from './Overview'
@@ -130,9 +130,7 @@ function RequestCard({
   const overdue = isOverdue(r)
   const late = lateUnits(r, transfers)
   const sourceless = overdue ? 0 : (missing ?? 0)
-  // Whether stock was looked for is known to the hospital that asked, and to the admin once there is a shared plan.
-  const searched = role === 'HOSPITAL' || (role === 'NETWORK_ADMIN' && latestRun !== null && latestRun?.strategy !== 'INDEPENDENT')
-  const parts = partsOf(r, transfers, alert, searched)
+  const parts = partsOf(r, transfers, alert, isSearched(r, transfers, alerts, latestRun))
   // A shared transfer keeps to the earliest deadline of its requests.
   const heldUp = coming.some((t) => isTooLate(t, requests) && !isTooLate(t, [r]))
   const closed = closedReason(institutions.find((i) => i.id === r.institution_id))
@@ -326,7 +324,7 @@ function ComingLine({
   const shared = t.request_ids.filter((id) => id !== r.id)
   return (
     <li>
-      <Icon size={16} aria-hidden="true" className={tooLate ? 'text-critical' : t.status === 'RECOMMENDED' ? 'text-warn' : 'text-ok'} />
+      <Icon size={16} aria-hidden="true" className={tooLate ? 'text-critical' : t.status === 'RECOMMENDED' ? 'text-warn' : 'text-select'} />
       <div>
         <strong>{plural(t.quantity, 'unit')}</strong> from {from}: {step}
         {shared.length > 0 && ` (also covers ${shared.map((id) => `request #${id}`).join(', ')})`}

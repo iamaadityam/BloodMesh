@@ -27,7 +27,7 @@ import { parseUtc, plural } from './lib/format'
 import { FORECAST_COMPONENTS, LIVE_TRANSFER, bloodText, refusalText } from './lib/labels'
 import { PAGE_COPY, canOpen, type Page, type PlanningTab } from './lib/pages'
 import { DEFAULT_OPTIONS, type PlanOptions } from './lib/plan'
-import { closedReason, coverageOf, homeText, notPlanned, waitingFor } from './lib/tasks'
+import { closedReason, coverageOf, homeText, isTooLate, notPlanned, waitingFor } from './lib/tasks'
 import type {
   ActorContext,
   AuditLogEntry,
@@ -743,7 +743,8 @@ export default function App() {
       hasPlan={latestRun !== null}
       waiting={toApprove}
       running={runningOpt}
-      solid={latestRun === null || unplanned.length > 0}
+      // Also when what is proposed can no longer arrive in time: only a new plan helps then.
+      solid={latestRun === null || unplanned.length > 0 || transfers.some((t) => t.status === 'RECOMMENDED' && isTooLate(t, requests))}
       onRun={handleRunOptimization}
     />
   )
@@ -751,7 +752,7 @@ export default function App() {
   const pageText = !ready
     ? ''
     : page === 'home'
-      ? homeText(actor.role, requests, transfers, isAdmin ? latestRun : undefined)
+      ? homeText(actor.role, requests, transfers, isAdmin ? latestRun : undefined, donorAlerts)
       : page === 'stock'
         ? `${plural(inStock(), 'unit')} in stock. ${expiring.toLocaleString()} cleared ${expiring === 1 ? 'unit expires' : 'units expire'} within 72 hours.`
         : PAGE_COPY[page].text
@@ -904,14 +905,14 @@ export default function App() {
                   <aside className="bm-stack" aria-label="At a glance">
                     {actor.role !== 'BLOOD_BANK' && (!isAdmin || planState === 'ready') && (
                       <CoverCard
-                        cover={coverageOf(requests, transfers)}
-                        openLabel={isAdmin && latestRun === null ? 'Not planned yet' : isAdmin && latestRun?.strategy === 'INDEPENDENT' ? 'Not in a transfer' : 'No source yet'}
-                        openIsGap={!isAdmin || (latestRun != null && latestRun.strategy !== 'INDEPENDENT')}
+                        cover={coverageOf(requests, transfers, donorAlerts, isAdmin ? latestRun : undefined)}
+                        unplannedLabel={isAdmin && latestRun?.strategy === 'INDEPENDENT' ? 'Not in a transfer' : 'Not planned yet'}
                       />
                     )}
                     <ReadyStock
-                      batches={inventory}
+                      batches={isAdmin ? inventory.filter((b) => !closedReason(institutions.find((i) => i.id === b.institution_id))) : inventory}
                       title={isAdmin ? 'Ready across the network' : 'Ready on your shelf'}
+                      note={isAdmin ? 'Cleared units, in date and not reserved, at sites that can send.' : 'Cleared units, in date and not reserved.'}
                       expiring={expiring}
                       onOpenExpiring={isAdmin ? undefined : openExpiring}
                     />
@@ -1034,13 +1035,14 @@ export default function App() {
             {page === 'guide' && <GuidePage role={actor.role} />}
           </>
         )}
-        <Toasts
-          error={errorMsg ?? (ready && loadError ? `This page could not be refreshed: ${loadError}` : null)}
-          notice={noticeMsg}
-          onDismissError={() => (errorMsg ? setErrorMsg(null) : setLoadError(null))}
-          onDismissNotice={() => setNoticeMsg(null)}
-        />
       </div>
+      {/* Outside the page: in older browsers a size container would catch what is fixed to the window. */}
+      <Toasts
+        error={errorMsg ?? (ready && loadError ? `This page could not be refreshed: ${loadError}` : null)}
+        notice={noticeMsg}
+        onDismissError={() => (errorMsg ? setErrorMsg(null) : setLoadError(null))}
+        onDismissNotice={() => setNoticeMsg(null)}
+      />
     </Layout>
   )
 }

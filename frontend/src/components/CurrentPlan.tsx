@@ -201,7 +201,7 @@ export function CurrentPlan({
                 {listed.map((t) => (
                   <li key={t.id}>
                     <button type="button" aria-pressed={t.id === selected?.id} onClick={() => onSelectTransferId(t.id)}>
-                      <span className="flex items-center justify-between gap-2">
+                      <span className="flex flex-wrap items-center justify-between gap-2">
                         <BloodUnits group={t.blood_group} component={t.component} units={t.quantity} />
                         {t.status === 'RECOMMENDED' ? (
                           <span className="bm-num text-ink-3">{minutes(t.eta_minutes)}</span>
@@ -244,7 +244,7 @@ export function CurrentPlan({
           <div className="bm-plan-unmet">
             <h3>
               <AlertTriangle size={16} aria-hidden="true" />
-              Still needed: ask donors or an outside supplier
+              No source yet: ask donors or an outside supplier
             </h3>
             <ul>
               {run.unmet.map((u, idx) => (
@@ -299,7 +299,7 @@ function PlanSummary({ run }: { run: OptimizationRunPayload }) {
       <div className="bm-plan-matched">
         <p>
           <strong>{fulfilled}</strong> of {requested} units matched
-          {unmet > 0 && <span className="text-critical">, {unmet} still needed</span>}
+          {unmet > 0 && <span className="text-critical">, {unmet} {unmet === 1 ? 'has' : 'have'} no source</span>}
         </p>
         <Meter value={fulfilled} max={requested} label="Units matched" />
       </div>

@@ -18,22 +18,22 @@ export function CoverBar({ parts, label }: { parts: UnitPart[]; label: string })
 /** Beside the home page: how far the open requests are. */
 export function CoverCard({
   cover: c,
-  openLabel,
-  openIsGap,
+  unplannedLabel,
 }: {
   cover: Coverage
-  /** What the remaining units are called. That depends on whether a plan has looked for them. */
-  openLabel: string
-  /** A plan has looked and found nothing for them. */
-  openIsGap: boolean
+  /** What units are called that nobody has looked for yet. */
+  unplannedLabel: string
 }) {
   if (c.asked === 0) return null
-  const rows = [
-    { kind: 'received' as const, label: 'Received', units: c.received },
-    { kind: 'confirmed' as const, label: 'Approved or on the way', units: c.confirmed },
-    { kind: 'proposed' as const, label: 'Waiting for approval', units: c.proposed },
-    { kind: openIsGap ? ('open' as const) : ('rest' as const), label: openLabel, units: c.open },
+  const missing = c.late + c.open
+  const rows: Array<{ kind: UnitPart['kind']; label: string; units: number }> = [
+    { kind: 'received', label: 'Received', units: c.received },
+    { kind: 'confirmed', label: 'Approved or on the way', units: c.confirmed },
+    { kind: 'proposed', label: 'Waiting for approval', units: c.proposed },
   ]
+  if (c.unplanned > 0) rows.push({ kind: 'rest', label: unplannedLabel, units: c.unplanned })
+  // Before anyone has looked, a zero here would promise too much.
+  if (missing > 0 || c.unplanned === 0) rows.push({ kind: 'open', label: c.late > 0 ? 'Missing or too late' : 'No source yet', units: missing })
   return (
     <Panel title="Units asked for">
       <p className="bm-figure">
@@ -53,7 +53,7 @@ export function CoverCard({
 }
 
 /** Beside the home page: what is on the shelf and can be used now. */
-export function ReadyStock({ batches, title, expiring, onOpenExpiring }: { batches: InventoryBatch[]; title: string; expiring: number; onOpenExpiring?: () => void }) {
+export function ReadyStock({ batches, title, note, expiring, onOpenExpiring }: { batches: InventoryBatch[]; title: string; note: string; expiring: number; onOpenExpiring?: () => void }) {
   const data = readyByGroup(batches)
   const components = COMPONENTS.filter((c) => data.some((d) => d.component === c && d.units > 0))
   const link = onOpenExpiring && expiring > 0 && (
@@ -61,9 +61,16 @@ export function ReadyStock({ batches, title, expiring, onOpenExpiring }: { batch
       {expiring.toLocaleString()} cleared {expiring === 1 ? 'unit' : 'units'} in your stock {expiring === 1 ? 'expires' : 'expire'} within 72 hours
     </button>
   )
-  if (components.length === 0) return link ? <p>{link}</p> : null
+  if (components.length === 0) {
+    return (
+      <Panel title={title}>
+        <p className="text-ink-2">No unit is ready to use now.</p>
+        {link && <p className="mt-3">{link}</p>}
+      </Panel>
+    )
+  }
   return (
-    <Panel title={title} note="Cleared units, in date and not reserved.">
+    <Panel title={title} note={note}>
       <table className="bm-ready">
         <thead>
           <tr>

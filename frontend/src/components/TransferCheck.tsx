@@ -127,7 +127,7 @@ export function TransferDecision({
       )}
       {paused ? (
         <p className="text-ink-2">Approvals are paused. You can still reject this transfer.</p>
-      ) : (
+      ) : !tooLate && (
         <fieldset disabled={busy} className="bm-choices">
           <legend>How should it be settled?</legend>
           {choices.map((c) => (

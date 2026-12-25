@@ -59,7 +59,7 @@ export function LedgerPanel({ ledger, instName }: { ledger: LedgerResponse | nul
         </EmptyState>
       ) : (
         <TableWrap label="Fees and credits between facilities">
-          <table className="bm-table bm-table-stack">
+          <table className="bm-table bm-table-stack bm-fees">
             <thead>
               <tr>
                 <th>Supplied by</th>
@@ -166,7 +166,7 @@ export function ActivityPanel({ logs, instName, ownOnly }: { logs: AuditLogEntry
       ) : (
         <>
           <TableWrap label="Recent activity">
-            <table className="bm-table bm-table-stack">
+            <table className="bm-table bm-table-stack bm-log">
               <thead>
                 <tr>
                   <th>Action</th>

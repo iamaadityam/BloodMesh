@@ -53,7 +53,7 @@ export function FirstVisit({ role }: { role: Role }) {
     <section aria-label="How it works" className="bm-intro">
       <header>
         <h2>How it works</h2>
-        {role === 'NETWORK_ADMIN' && <p>This demo has three views. Switch between them with “Viewing as” at the top.</p>}
+        {role === 'NETWORK_ADMIN' && <p>This demo has three views. Switch between them with the menu at the top right.</p>}
         <Button variant="quiet" onClick={hide}>Hide</Button>
       </header>
       <Steps role={role} />

@@ -2,7 +2,7 @@ import { AlertTriangle, CircleCheck, Truck } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { byWhen, parseUtc, plural } from '../lib/format'
 import { bloodText } from '../lib/labels'
-import { bySoonest, byUrgency } from '../lib/tasks'
+import { bySoonest, byUrgency, isTooLate } from '../lib/tasks'
 import type { BloodRequest, DonorAlert, InstitutionSummary } from '../types/api'
 import { ClosedNotice } from './ClosedNotice'
 import { DonorsNearby } from './DonorCall'
@@ -91,6 +91,7 @@ export function AdminHome({
   const missing = noSource.reduce((sum, a) => sum + a.units_needed, 0)
   const critical = noSource.filter((a) => a.urgency === 'CRITICAL').length
   const next = unplanned[0]
+  const late = approve.filter((t) => isTooLate(t, requests)).length
   return (
     <>
       {next && (
@@ -102,6 +103,14 @@ export function AdminHome({
             {bloodText(next.quantity_outstanding, next.blood_group, next.component)} for{' '}
             {institutions.find((i) => i.id === next.institution_id)?.name ?? `facility #${next.institution_id}`}, needed by{' '}
             {byWhen(parseUtc(next.required_by))}. Find a new plan to look for stock.
+          </span>
+        </p>
+      )}
+      {!next && late > 0 && (
+        <p className="bm-callout bm-callout-warn">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            <strong>{plural(late, 'proposed transfer')} can no longer arrive in time.</strong> Find a new plan to replace {late === 1 ? 'it' : 'them'}.
           </span>
         </p>
       )}
@@ -120,7 +129,7 @@ export function AdminHome({
       )}
       {send.length + moving.length > 0 && (
         <details className="bm-disclosure bm-section" open={approve.length === 0}>
-          <summary>Approved and on the way ({send.length + moving.length})</summary>
+          <summary>Approved and on the way ({plural(send.length + moving.length, 'transfer')})</summary>
           <div className="grid gap-5 pb-4">
             <TransferPanel {...work} title="To send" tasks={send} />
             <TransferPanel {...work} title="On the way" tasks={moving} />

@@ -161,7 +161,7 @@ function Expiring({ rows, facility, hours }: { rows: ExpiringRiskItem[] | null; 
                     </td>
                     <td data-label="Units" className="is-num font-bold">{e.units.toLocaleString()}</td>
                     <td data-label="Expires in" className="is-num">
-                      <Badge tone={e.hours_to_expiry < 24 ? 'critical' : e.hours_to_expiry < 72 ? 'warn' : 'neutral'}>
+                      <Badge tone={e.hours_to_expiry < 24 ? 'warn' : 'neutral'}>
                         {remaining(e.hours_to_expiry)}
                       </Badge>
                     </td>

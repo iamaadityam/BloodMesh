@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { alert, inHours, request, run, transfer } from '../test/network'
 import type { OptimizationRunPayload } from '../types/api'
-import { coverOf, coverageOf, deadlineOf, homeText, isPast, isTooLate, lateUnits, needOf, notPlanned, partsOf, waitingFor } from './tasks'
+import { coverOf, coverageOf, deadlineOf, homeText, isPast, isSearched, isTooLate, lateUnits, notPlanned, partsOf, waitingFor } from './tasks'
 
 const six = request()
 const plan = (over: Partial<OptimizationRunPayload> = {}) => ({ ...run('run-1', []), ...over })
@@ -21,11 +21,6 @@ describe('what covers a request', () => {
     expect(coverOf(six, [transfer({ request_ids: [201, 202] })])).toEqual({ proposed: 4, atMost: true, missing: null })
     // The API's call for donors knows.
     expect(coverOf(six, [transfer({ request_ids: [201, 202] })], alert())).toEqual({ proposed: 4, atMost: false, missing: 2 })
-  })
-
-  it('keeps the whole network’s figures apart from requests whose deadline has passed', () => {
-    const late = request({ id: 202, required_by: inHours(-1) })
-    expect(needOf([six, late], [transfer(), transfer({ id: 11, request_ids: [202] })])).toEqual({ requests: 1, needed: 6, proposed: 4, missing: 2 })
   })
 })
 
@@ -119,6 +114,18 @@ describe('the sentence under the heading', () => {
     )
   })
 
+  it('keeps proposed units that would come too late apart from units without a source', () => {
+    const soon = request({ required_by: inHours(0.1) })
+    expect(homeText('NETWORK_ADMIN', [soon], [transfer()], plan())).toBe('6 units are still needed. 2 have no source yet, 4 are proposed but would come too late.')
+    const other = request({ id: 202 })
+    expect(homeText('NETWORK_ADMIN', [soon, other], [transfer(), transfer({ id: 11, request_ids: [202], quantity: 6 })], plan())).toBe('12 units are still needed. 6 are in proposed transfers, 2 have no source yet, 4 are proposed but would come too late.')
+  })
+
+  it('does not call a request covered when its approved units can no longer arrive in time', () => {
+    const soon = request({ required_by: inHours(0.1), quantity_requested: 4, quantity_outstanding: 0 })
+    expect(homeText('NETWORK_ADMIN', [soon], [transfer({ status: 'APPROVED' })], plan())).toBe('4 approved units can no longer arrive in time.')
+  })
+
   it('tells facilities what waits for them', () => {
     const sent = transfer({ status: 'DISPATCHED' })
     const approved = transfer({ status: 'APPROVED' })
@@ -170,8 +177,62 @@ describe('where the units of a request stand', () => {
 
   it('adds up across the open requests', () => {
     const done = request({ id: 7, quantity_fulfilled: 6, quantity_outstanding: 0 })
+    const cover = coverageOf([mixed, done], [transfer({ quantity: 4 }), transfer({ id: 11, quantity: 2, status: 'APPROVED' })])
+    expect(cover).toEqual({ requests: 1, asked: 13, received: 2, confirmed: 2, proposed: 4, late: 0, open: 5, unplanned: 0 })
+  })
+
+  it('does not leave out requests that missed their deadline', () => {
     const over = request({ id: 8, required_by: inHours(-1) })
-    const cover = coverageOf([mixed, done, over], [transfer({ quantity: 4 }), transfer({ id: 11, quantity: 2, status: 'APPROVED' })])
-    expect(cover).toEqual({ requests: 1, asked: 13, received: 2, confirmed: 2, proposed: 4, open: 5 })
+    const cover = coverageOf([six, over], [transfer(), transfer({ id: 11, request_ids: [8] })])
+    expect(cover).toEqual({ requests: 2, asked: 12, received: 0, confirmed: 0, proposed: 4, late: 6, open: 2, unplanned: 0 })
+  })
+
+  it('says the same about one request as its own card', () => {
+    const soon = { required_by: inHours(0.1) }
+    const cases = [
+      { r: mixed, moves: [transfer(), transfer({ id: 11, quantity: 2, status: 'APPROVED' })] },
+      { r: request({ ...soon, quantity_outstanding: 2 }), moves: [transfer({ status: 'APPROVED' })] },
+      { r: request(soon), moves: [transfer()] },
+      { r: request({ quantity_outstanding: 2 }), moves: [transfer({ status: 'DISPATCHED' })] },
+      { r: request({ required_by: inHours(-2), quantity_outstanding: 2 }), moves: [transfer({ status: 'DISPATCHED' })] },
+      { r: six, moves: [] },
+    ]
+    for (const { r, moves } of cases) {
+      const own = kinds(partsOf(r, moves, undefined, isSearched(r, moves, [], undefined)))
+      const all = coverageOf([r], moves)
+      expect([own.received ?? 0, own.confirmed ?? 0, own.proposed ?? 0, own.open ?? 0, own.rest ?? 0]).toEqual([all.received, all.confirmed, all.proposed, all.late + all.open, all.unplanned])
+      expect(all.received + all.confirmed + all.proposed + all.late + all.open + all.unplanned).toBe(r.quantity_requested)
+    }
+  })
+
+  it('counts a transfer for two requests once', () => {
+    const other = request({ id: 202 })
+    expect(coverageOf([six, other], [transfer({ quantity: 8, request_ids: [201, 202] })])).toMatchObject({ asked: 12, proposed: 8, open: 4 })
+  })
+})
+
+describe('whether anyone has looked for the units', () => {
+  const unmet = [{ request_id: 201, unmet_units: 6 }] as OptimizationRunPayload['unmet']
+
+  it('shows in a transfer, a call for donors or the plan', () => {
+    expect(isSearched(six, [], [], undefined)).toBe(false)
+    expect(isSearched(six, [], [], plan())).toBe(false)
+    expect(isSearched(six, [transfer({ request_ids: [900] })], [alert({ request_id: 900 })], plan())).toBe(false)
+    expect(isSearched(six, [transfer({ status: 'REJECTED' })], [], undefined)).toBe(true)
+    expect(isSearched(six, [], [alert()], undefined)).toBe(true)
+    expect(isSearched(six, [], [], plan({ unmet }))).toBe(true)
+  })
+
+  it('is not known when facilities plan for themselves', () => {
+    const separate = plan({ strategy: 'INDEPENDENT' })
+    expect(isSearched(six, [transfer({ status: 'EXPIRED' })], [], separate)).toBe(false)
+    expect(coverageOf([six], [transfer()], [], separate)).toMatchObject({ proposed: 4, open: 0, unplanned: 2 })
+  })
+
+  it('keeps a new request apart from one without a source', () => {
+    const fresh = request({ id: 9, quantity_requested: 2, quantity_outstanding: 2 })
+    expect(coverageOf([six, fresh], [transfer()], [], plan())).toMatchObject({ proposed: 4, open: 2, unplanned: 2 })
+    expect(homeText('NETWORK_ADMIN', [six, fresh], [transfer()], plan())).toBe('8 units are still needed. 4 are in proposed transfers, 2 have no source yet, 2 are not planned yet.')
+    expect(homeText('HOSPITAL', [fresh], [], undefined)).toBe('1 open request. 2 units are not planned yet.')
   })
 })

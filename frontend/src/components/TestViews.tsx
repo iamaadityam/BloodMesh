@@ -334,7 +334,7 @@ function DisruptionResult({ result, institutions }: { result: DisruptionResponse
             <dt>Units matched in the new plan</dt>
             <dd>
               {fulfilled} of {requested}
-              {unmet > 0 && <span className="text-critical">, {unmet} still needed</span>}
+              {unmet > 0 && <span className="text-critical">, {unmet} {unmet === 1 ? 'has' : 'have'} no source</span>}
             </dd>
           </div>
           <div>
@@ -556,7 +556,7 @@ function BenchmarkTable({ strategies }: { strategies: BenchmarkStrategyResult[] 
 function Comparison({ improvement }: { improvement: BenchmarkScenarioResult['improvement_vs_nearest_first'] }) {
   const groups = [
     { direction: 'better', label: 'Better on', tone: 'text-ok' },
-    { direction: 'worse', label: 'Worse on', tone: 'text-critical' },
+    { direction: 'worse', label: 'Worse on', tone: 'text-ink' },
     { direction: 'equal', label: 'Same on', tone: 'text-ink-2' },
   ].map((g) => ({
     ...g,

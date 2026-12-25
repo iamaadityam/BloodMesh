@@ -89,9 +89,11 @@ export function Layout({ page, onSelectPage, waiting = 0, hasRequests, actor, on
       </a>
 
       <header className="bm-masthead">
-        <Wordmark />
-        {/* Every figure in the app is synthetic, so this stays on screen on every page. */}
-        <span className="bm-demo">Demo data</span>
+        <div className="bm-brand">
+          <Wordmark />
+          {/* Every figure in the app is synthetic, so this stays on screen at every width. */}
+          <span className="bm-demo">Demo data</span>
+        </div>
 
         <nav className="bm-nav" aria-label="Pages">
           {main.map((item) => {

@@ -82,15 +82,6 @@ export function DigitalTwinView({
         note="Tries it on a copy of the network, hour by hour. Live stock and transfers do not change."
         ruled
         flush
-        actions={
-          <Button
-            variant="primary"
-            disabled={running}
-            onClick={() => onRun({ scenario, seeds, horizon_hours: horizon, replan_hours: 6, compat_mode: 'COMPATIBLE' })}
-          >
-            {running ? 'Running digital twin…' : 'Run digital twin'}
-          </Button>
-        }
       >
         <div role="radiogroup" aria-label="Scenario" className="bm-choices bm-choices-days">
           {SCENARIOS.map((s) => (
@@ -108,6 +99,15 @@ export function DigitalTwinView({
               </span>
             </label>
           ))}
+        </div>
+        <div className="bm-actions bm-pad pb-3">
+          <Button
+            variant="primary"
+            disabled={running}
+            onClick={() => onRun({ scenario, seeds, horizon_hours: horizon, replan_hours: 6, compat_mode: 'COMPATIBLE' })}
+          >
+            {running ? 'Running digital twin…' : 'Run digital twin'}
+          </Button>
         </div>
         <div className="bm-pad">
           <AdvancedOptions>
@@ -258,7 +258,7 @@ function MeasureRow({ measure: m, result, strategies }: { measure: Measure; resu
               {s === result.baseline && <span className="block text-[13px] text-ink-3">baseline</span>}
               {change?.verdict === 'equal' && <span className="block text-[13px] text-ink-2">same</span>}
               {(change?.verdict === 'better' || change?.verdict === 'worse') && (
-                <span className={`block text-[13px] ${change.verdict === 'better' ? 'text-ok' : 'text-critical'}`}>
+                <span className={`block text-[13px] ${change.verdict === 'better' ? 'text-ok' : 'text-ink-2'}`}>
                   {change.verdict}
                   {change.pct != null && ` (${change.pct > 0 ? '+' : ''}${change.pct.toFixed(1)}%)`}
                 </span>

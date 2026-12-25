@@ -47,7 +47,7 @@ export function AllocationBreakdown({ rows, strategy }: { rows: AllocationBreakd
         <Badge tone={URGENCY_TONE[row.urgency]}>{URGENCY_LABEL[row.urgency]}</Badge>
       </div>
       <TableWrap label="Facilities supplying this request">
-        <table className="bm-table bm-table-stack">
+        <table className="bm-table bm-table-stack bm-lines">
           <thead>
             <tr>
               <th>Supplied by</th>
