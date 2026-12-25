@@ -80,10 +80,9 @@ Results are reported as they come out, including where BloodMesh loses. In our r
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, Recharts, Leaflet |
 | Backend | Python 3.12, FastAPI, Pydantic v2 |
-| Database | **Firebase Firestore** through the Admin SDK, with optimistic-concurrency transactions. An in-memory store is used for tests. |
+| Database | **Firebase Firestore** through the Admin SDK, with optimistic-concurrency transactions. An in-memory store runs it without Firebase. |
 | Optimization | OR-Tools (min-cost flow, CP-SAT), NetworkX |
 | Routing | Deterministic demo ETAs; opt-in Google Maps Routes API |
-| Tooling | pytest, ruff, Vitest, ESLint |
 
 ## Getting started
 
@@ -110,15 +109,6 @@ make frontend   # UI on http://localhost:5173  (proxies /api to :8000)
 
 To try it without Firebase, run `make run-memory`, which uses an in-process store that is seeded on startup and lost on exit.
 
-### Tests and lint
-
-```bash
-make test            # backend suite on the in-memory store
-make test-frontend   # typecheck + Vitest
-make lint            # ruff + eslint
-make test-firestore  # backend suite against your Firebase project, in test_* collections that each test removes
-```
-
 ### Configuration
 
 | Variable | Purpose |
@@ -127,7 +117,7 @@ make test-firestore  # backend suite against your Firebase project, in test_* co
 | `FIREBASE_CREDENTIALS` | Path to the service-account key (empty → Application Default Credentials) |
 | `FIRESTORE_COLLECTION_PREFIX` | Optional prefix to share one project between environments |
 | `FIRESTORE_CACHE_TTL_S` | Seconds to reuse whole-collection reads (default 2) |
-| `BLOODMESH_STORE` | `memory` to skip Firestore (tests, offline demo) |
+| `BLOODMESH_STORE` | `memory` to skip Firestore (offline demo) |
 | `ROUTING_MODE` / `GOOGLE_MAPS_SERVER_API_KEY` | `google` uses live Routes API when a key is set; otherwise demo estimates, labelled as such |
 | `VITE_API_BASE_URL` | Frontend API origin; leave empty in dev |
 
@@ -145,8 +135,8 @@ Each role opens on a Home page with only its own work. **Viewing as**, at the to
 
 ## Project status
 
-**Implemented and tested**
-- Firestore persistence (transactions, ID counters, optimistic concurrency) and an in-memory test store
+**Implemented**
+- Firestore persistence (transactions, ID counters, optimistic concurrency) and an in-memory store
 - Min-cost max-flow engine; CP-SAT and baseline strategies; independent plan audit
 - Allocation breakdown with selection reasons; targeted donor alerts (raise, refresh, cover, resolve)
 - WMA forecasting with held-out evaluation
@@ -174,4 +164,3 @@ Each role opens on a Home page with only its own work. **Viewing as**, at the to
 - Simulation results are not real-world outcomes; a field pilot would be needed.
 - Regulatory, privacy (including India's DPDP Act) and clinical governance review are required before any real deployment.
 
-See [`docs/ALGORITHM.md`](docs/ALGORITHM.md) and [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
