@@ -1,22 +1,27 @@
 import { useState } from 'react'
+import { ClipboardList, PackageCheck, PackageSearch, Truck, type LucideIcon } from 'lucide-react'
 import type { Role } from '../types/api'
 import { Button } from './ui/Button'
 import { Panel } from './ui/Panel'
 
-const STEPS: Array<{ text: string; who: Role }> = [
-  { text: 'A hospital asks for blood.', who: 'HOSPITAL' },
-  { text: 'The network admin finds stock that is safe to share.', who: 'NETWORK_ADMIN' },
-  { text: 'The blood bank approves it and sends it.', who: 'BLOOD_BANK' },
-  { text: 'The hospital checks it and confirms receipt.', who: 'HOSPITAL' },
+const STEPS: Array<{ text: string; who: Role; icon: LucideIcon }> = [
+  { text: 'A hospital asks for blood.', who: 'HOSPITAL', icon: ClipboardList },
+  { text: 'The network admin finds stock that is safe to share.', who: 'NETWORK_ADMIN', icon: PackageSearch },
+  { text: 'The blood bank approves it and sends it.', who: 'BLOOD_BANK', icon: Truck },
+  { text: 'The hospital checks it and confirms receipt.', who: 'HOSPITAL', icon: PackageCheck },
 ]
 
-function Steps({ role }: { role: Role }) {
+/** The path of a request, with the viewer's own steps marked. */
+export function Steps({ role, from = 0, upright = false }: { role: Role; from?: number; upright?: boolean }) {
   return (
-    <ol className="bm-steps">
-      {STEPS.map((s) => (
-        <li key={s.text} className={s.who === role ? 'is-you' : ''}>
-          {s.text}
-          {s.who === role && ' (you)'}
+    <ol className={`bm-steps ${upright ? 'is-upright' : ''}`}>
+      {STEPS.slice(from).map(({ text, who, icon: Icon }) => (
+        <li key={text} className={who === role ? 'is-you' : ''}>
+          <span className="bm-step-icon" aria-hidden="true"><Icon size={18} strokeWidth={1.9} /></span>
+          <span>
+            {text}
+            {who === role && ' (you)'}
+          </span>
         </li>
       ))}
     </ol>
@@ -46,12 +51,12 @@ export function FirstVisit({ role }: { role: Role }) {
   }
   return (
     <section aria-label="How it works" className="bm-intro">
-      <div>
+      <header>
         <h2>How it works</h2>
-        <Steps role={role} />
-        {role === 'NETWORK_ADMIN' && <p>This demo has three views. Switch between them with “Viewing as” at the top.</p>}
-      </div>
-      <Button variant="quiet" onClick={hide}>Hide</Button>
+        {role === 'NETWORK_ADMIN' && <p>This demo has three views. Switch between them with the menu at the top right.</p>}
+        <Button variant="quiet" onClick={hide}>Hide</Button>
+      </header>
+      <Steps role={role} />
     </section>
   )
 }

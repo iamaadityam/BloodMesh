@@ -41,13 +41,13 @@ export function AllocationBreakdown({ rows, strategy }: { rows: AllocationBreakd
         />
       }
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-[18px] pb-3 max-sm:px-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 bm-pad pb-3">
         <BloodUnits group={row.blood_group} component={row.component} units={row.units_allocated} />
         <span className="text-ink-2">for {row.institution_name}</span>
         <Badge tone={URGENCY_TONE[row.urgency]}>{URGENCY_LABEL[row.urgency]}</Badge>
       </div>
       <TableWrap label="Facilities supplying this request">
-        <table className="bm-table bm-table-stack">
+        <table className="bm-table bm-table-stack bm-lines">
           <thead>
             <tr>
               <th>Supplied by</th>
@@ -87,7 +87,7 @@ export function AllocationBreakdown({ rows, strategy }: { rows: AllocationBreakd
           </tfoot>
         </table>
       </TableWrap>
-      <p className="border-t border-rule px-[18px] py-3 text-[13px] text-ink-2 max-sm:px-4">
+      <p className="bm-pad border-t border-rule py-3 text-[13px] text-ink-2">
         Only compatible groups can be matched.
         {strategy && PREFERS_SOONER_EXPIRY.has(strategy) && ' Stock that expires sooner is preferred.'} No facility drops
         below its reserve, so a large request may draw a few units from several places.

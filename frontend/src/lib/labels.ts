@@ -240,3 +240,11 @@ export const refusalText = (message: string) => {
   const cancel = message.includes('Cancel this transfer')
   return `This transfer cannot go ahead: ${known[1]} ${cancel ? 'Cancel it, so that' : 'If the units are still needed,'} the network admin ${cancel ? 'can' : 'has to'} find a new plan.`
 }
+
+/**
+ * The label colours that India's Drugs Rules (Schedule F, Part XII-B) set for blood bags:
+ * O blue, A yellow, B pink and AB white.
+ */
+const ABO_CLASS: Record<string, string> = { O: 'is-o', A: 'is-a', B: 'is-b', AB: 'is-ab' }
+
+export const aboClass = (group: BloodGroup) => ABO_CLASS[group.slice(0, -1)] ?? ''

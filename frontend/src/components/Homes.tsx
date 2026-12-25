@@ -1,8 +1,8 @@
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, CircleCheck, Truck } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { byWhen, parseUtc, plural } from '../lib/format'
 import { bloodText } from '../lib/labels'
-import { bySoonest, byUrgency } from '../lib/tasks'
+import { bySoonest, byUrgency, isTooLate } from '../lib/tasks'
 import type { BloodRequest, DonorAlert, InstitutionSummary } from '../types/api'
 import { ClosedNotice } from './ClosedNotice'
 import { DonorsNearby } from './DonorCall'
@@ -14,30 +14,14 @@ import { EmptyState, Panel } from './ui/Panel'
 
 const byExpiry = byUrgency([])
 
-/** Opens the stock page on the batches that expire first. */
-function ExpiringLink({ units, onOpen }: { units: number; onOpen: () => void }) {
-  if (units === 0) return null
-  return (
-    <p>
-      <button type="button" className="bm-link min-h-6 pointer-coarse:min-h-11" onClick={onOpen}>
-        {units.toLocaleString()} cleared {units === 1 ? 'unit' : 'units'} in your stock {units === 1 ? 'expires' : 'expire'} within 72 hours
-      </button>
-    </p>
-  )
-}
-
 export function HospitalHome({
   facility,
   work,
   list,
-  expiring,
-  onOpenExpiring,
 }: {
   facility?: InstitutionSummary
   work: TransferContext
   list: RequestListProps
-  expiring: number
-  onOpenExpiring: () => void
 }) {
   const arriving = work.transfers.filter((t) => t.status === 'DISPATCHED').sort(byExpiry)
   return (
@@ -45,13 +29,12 @@ export function HospitalHome({
       <ClosedNotice facility={facility} />
       <TransferPanel {...work} title="On the way to you" tasks={arriving} openFirst />
       <RequestCards {...list} title="Your open requests" empty="When you need blood, choose Request blood. You can then follow it here until it arrives." />
-      <ExpiringLink units={expiring} onOpen={onOpenExpiring} />
       <PastRequests {...list} />
     </>
   )
 }
 
-export function BankHome({ work, alerts, expiring, onOpenExpiring }: { work: TransferContext; alerts: DonorAlert[]; expiring: number; onOpenExpiring: () => void }) {
+export function BankHome({ work, alerts }: { work: TransferContext; alerts: DonorAlert[] }) {
   const { transfers, institutions } = work
   const approve = transfers.filter((t) => t.status === 'RECOMMENDED').sort(bySoonest)
   const send = transfers.filter((t) => t.status === 'APPROVED').sort(bySoonest)
@@ -60,7 +43,7 @@ export function BankHome({ work, alerts, expiring, onOpenExpiring }: { work: Tra
     <>
       {approve.length + send.length === 0 && (
         <div className="bm-panel">
-          <EmptyState title="Nothing is waiting for you">
+          <EmptyState title="Nothing is waiting for you" icon={CircleCheck}>
             When a hospital needs blood that you can share, the transfer appears here for your approval.
           </EmptyState>
         </div>
@@ -69,9 +52,10 @@ export function BankHome({ work, alerts, expiring, onOpenExpiring }: { work: Tra
       <TransferPanel {...work} title="To send" tasks={send} openFirst />
       {moving.length > 0 && (
         <Panel title="On the way" ruled>
-          <ul className="grid gap-2">
+          <ul className="bm-moving">
             {moving.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <li key={t.id}>
+                <Truck size={18} strokeWidth={1.9} aria-hidden="true" />
                 <BloodUnits group={t.blood_group} component={t.component} units={t.quantity} />
                 <span>to {institutions.find((i) => i.id === t.destination_id)?.name ?? `Facility #${t.destination_id}`}. Waiting for them to confirm receipt.</span>
               </li>
@@ -79,7 +63,6 @@ export function BankHome({ work, alerts, expiring, onOpenExpiring }: { work: Tra
           </ul>
         </Panel>
       )}
-      <ExpiringLink units={expiring} onOpen={onOpenExpiring} />
       <DonorsNearby alerts={alerts} institutions={institutions} />
     </>
   )
@@ -108,6 +91,7 @@ export function AdminHome({
   const missing = noSource.reduce((sum, a) => sum + a.units_needed, 0)
   const critical = noSource.filter((a) => a.urgency === 'CRITICAL').length
   const next = unplanned[0]
+  const late = approve.filter((t) => isTooLate(t, requests)).length
   return (
     <>
       {next && (
@@ -119,6 +103,14 @@ export function AdminHome({
             {bloodText(next.quantity_outstanding, next.blood_group, next.component)} for{' '}
             {institutions.find((i) => i.id === next.institution_id)?.name ?? `facility #${next.institution_id}`}, needed by{' '}
             {byWhen(parseUtc(next.required_by))}. Find a new plan to look for stock.
+          </span>
+        </p>
+      )}
+      {!next && late > 0 && (
+        <p className="bm-callout bm-callout-warn">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            <strong>{plural(late, 'proposed transfer')} can no longer arrive in time.</strong> Find a new plan to replace {late === 1 ? 'it' : 'them'}.
           </span>
         </p>
       )}
@@ -137,7 +129,7 @@ export function AdminHome({
       )}
       {send.length + moving.length > 0 && (
         <details className="bm-disclosure bm-section" open={approve.length === 0}>
-          <summary>Approved and on the way ({send.length + moving.length})</summary>
+          <summary>Approved and on the way ({plural(send.length + moving.length, 'transfer')})</summary>
           <div className="grid gap-5 pb-4">
             <TransferPanel {...work} title="To send" tasks={send} />
             <TransferPanel {...work} title="On the way" tasks={moving} />

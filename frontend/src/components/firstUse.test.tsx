@@ -365,3 +365,66 @@ describe('what is still missing', () => {
     expect(own.getByText('There is nothing for you to do until the units arrive.')).toBeInTheDocument()
   })
 })
+
+describe('at a glance', () => {
+  const glance = () => within(screen.getByRole('complementary', { name: 'At a glance' }))
+
+  it.each([['HOSPITAL:2'], ['BLOOD_BANK:1'], ['NETWORK_ADMIN:0']] as const)('marks the header of %s as a demo, once', async (viewer) => {
+    day()
+    await open(viewer)
+    expect(document.querySelector('.bm-masthead')).toHaveTextContent('Demo data')
+    expect(screen.getAllByText('Demo data')).toHaveLength(1)
+    openPage('Stock')
+    expect(screen.getAllByText('Demo data')).toHaveLength(1)
+  })
+
+  it('says how far the requests are', async () => {
+    day()
+    await open('NETWORK_ADMIN:0')
+    expect(glance().getByRole('img', { name: '6 units: 0 received, 0 approved or on the way, 4 waiting for approval, 2 no source yet' })).toBeInTheDocument()
+  })
+
+  it('does not report a gap before the first plan', async () => {
+    day({ transfers: [], latest: null })
+    await open('NETWORK_ADMIN:0')
+    expect(glance().getByText('Not planned yet')).toBeInTheDocument()
+    expect(glance().queryByText('No source yet')).not.toBeInTheDocument()
+    openPage('Requests')
+    const own = within(screen.getByRole('article', { name: 'Request 201' }))
+    expect(own.getByText('No plan has looked for these units yet.')).toBeInTheDocument()
+    expect(own.queryByText(/without a source/)).not.toBeInTheDocument()
+  })
+
+  it('shows a request’s units by where they stand', async () => {
+    day({ requests: [request({ quantity_requested: 10, quantity_fulfilled: 1, quantity_outstanding: 7 })], transfers: [transfer(), transfer({ id: 12, quantity: 2, status: 'APPROVED' })] })
+    await open('HOSPITAL:2')
+    const own = within(screen.getByRole('article', { name: 'Request 201' }))
+    expect(own.getByText('1 of 10 units received')).toBeInTheDocument()
+    for (const part of ['2 approved or on the way', '4 waiting for approval', '3 without a source']) expect(own.getByText(part)).toBeInTheDocument()
+  })
+
+  it('does not tell a hospital that its new request has no source before anyone has looked', async () => {
+    day({ transfers: [] })
+    await open('HOSPITAL:2')
+    expect(glance().getByText('Not planned yet')).toBeInTheDocument()
+    expect(glance().queryByText('No source yet')).not.toBeInTheDocument()
+    const own = within(screen.getByRole('article', { name: 'Request 201' }))
+    expect(own.getByText(/^No stock is matched yet\./)).toBeInTheDocument()
+    expect(own.queryByText(/without a source/)).not.toBeInTheDocument()
+  })
+
+  it('counts a request that missed its deadline, like the list beside it', async () => {
+    day({ requests: [request(), request({ id: 202, required_by: inHours(-1) })] })
+    await open('HOSPITAL:2')
+    expect(screen.getByText(/^2 open requests\./)).toBeInTheDocument()
+    expect(glance().getByText('Missing or too late').closest('div')).toHaveTextContent('8')
+    expect(glance().getByRole('img', { name: /^12 units:/ })).toBeInTheDocument()
+  })
+
+  it('points to a new plan when what is proposed can no longer arrive in time', async () => {
+    day({ requests: [request({ required_by: inHours(0.1) })] })
+    await open('NETWORK_ADMIN:0')
+    expect(screen.getByText('1 proposed transfer can no longer arrive in time.')).toBeInTheDocument()
+    expect(within(card(10)).queryByRole('radio')).not.toBeInTheDocument()
+  })
+})

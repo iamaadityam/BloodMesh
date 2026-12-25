@@ -1,5 +1,5 @@
 import { Suspense, lazy, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, ArrowRight } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ChartSpline, Droplets, Route, Truck, UserCheck, type LucideIcon } from 'lucide-react'
 import { COMPAT_LABEL, STRATEGY_LABEL, STRATEGY_SHORT, TRANSFER_LABEL, TRANSFER_TONE, URGENCIES, URGENCY_LABEL, codeLabel, unmetReason } from '../lib/labels'
 import { restoreFocus } from '../lib/dom'
 import { dateTime, minutes, parseUtc, plural } from '../lib/format'
@@ -8,7 +8,7 @@ import type { CompatMode, OptimizationHistoryItem, OptimizationRunPayload, Strat
 import { AllocationBreakdown } from './AllocationBreakdown'
 import { TransferBody, type TransferContext } from './TransferTasks'
 import { AdvancedOptions } from './ui/Advanced'
-import { Badge, DemoBadge } from './ui/Badge'
+import { Badge } from './ui/Badge'
 import { BloodUnits } from './ui/BloodGroupTag'
 import { Button } from './ui/Button'
 import { Field, Select } from './ui/Field'
@@ -33,17 +33,18 @@ export interface WorkflowStats {
 
 /** The five stages from stock to approval, with today's figures. */
 export function WorkflowStages({ stats: s }: { stats: WorkflowStats }) {
-  const stages = [
-    ['Stock', plural(s.stockUnits, 'unit')],
-    ['Forecast', s.shortages == null ? 'Loading…' : `${plural(s.shortages, 'likely shortage')} in ${s.hours} h`],
-    ['Plan', s.plan],
-    ['Transfers and donor calls', `${plural(s.toApprove, 'proposed transfer')}, ${plural(s.donorCalls, 'donor call')}`],
-    ['Staff approval', `${s.toApprove} waiting`],
+  const stages: Array<[string, string, LucideIcon]> = [
+    ['Stock', plural(s.stockUnits, 'unit'), Droplets],
+    ['Forecast', s.shortages == null ? 'Loading…' : `${plural(s.shortages, 'likely shortage')} in ${s.hours} h`, ChartSpline],
+    ['Plan', s.plan, Route],
+    ['Transfers and donor calls', `${plural(s.toApprove, 'proposed transfer')}, ${plural(s.donorCalls, 'donor call')}`, Truck],
+    ['Staff approval', `${s.toApprove} waiting`, UserCheck],
   ]
   return (
     <ol className="bm-flow" aria-label="From stock to approval">
-      {stages.map(([title, value], i) => (
+      {stages.map(([title, value, Icon], i) => (
         <li key={title}>
+          <Icon size={19} strokeWidth={1.9} aria-hidden="true" />
           <span className="bm-flow-title">{i + 1}. {title}</span>
           <strong>{value}</strong>
         </li>
@@ -124,7 +125,7 @@ export function CurrentPlan({
 
   return (
     <>
-      <Panel title="Current plan" tags={<DemoBadge />} actions={planButton} ruled flush className="bm-plan">
+      <Panel title="Current plan" actions={planButton} ruled flush className="bm-plan">
         {isEarlier && run && (
           <div className="bm-callout bm-callout-warn bm-callout-action">
             <span>You are looking at an earlier plan{madeAt && `, from ${dateTime(madeAt, true)}`}.</span>
@@ -133,7 +134,7 @@ export function CurrentPlan({
         )}
         {run && <PlanSummary run={run} />}
 
-        <div className="px-[18px] max-sm:px-4">
+        <div className="bm-pad">
           <AdvancedOptions>
             <Field label="Planning method" htmlFor="plan-method">
               <Select
@@ -173,7 +174,7 @@ export function CurrentPlan({
           <div className="bm-plan-empty">
             {map}
             {run ? (
-              <EmptyState title="This plan moves nothing">
+              <EmptyState title="This plan moves nothing" icon={Route}>
                 Demand may already be met locally, or reserves and expiry dates rule out every route.
               </EmptyState>
             ) : planState === 'loading' ? (
@@ -186,7 +187,7 @@ export function CurrentPlan({
                 There may be a plan that is not shown here.
               </EmptyState>
             ) : (
-              <EmptyState title="No plan yet">
+              <EmptyState title="No plan yet" icon={Route}>
                 Choose Find transfers to match the open requests with stock across the network. Nothing moves until staff
                 approve it.
               </EmptyState>
@@ -195,12 +196,12 @@ export function CurrentPlan({
         ) : (
           <div className="bm-plan-grid">
             <div className="bm-plan-list">
-              <h3>{waiting.length > 0 ? `${plural(waiting.length, 'transfer')} to approve` : plural(transfers.length, 'transfer')}</h3>
+              <h3>{plural(transfers.length, 'transfer')}{waiting.length > 0 && (waiting.length < transfers.length ? `, ${waiting.length} to approve` : ' to approve')}</h3>
               <ul ref={listRef} aria-label="Transfers in this plan">
                 {listed.map((t) => (
                   <li key={t.id}>
                     <button type="button" aria-pressed={t.id === selected?.id} onClick={() => onSelectTransferId(t.id)}>
-                      <span className="flex items-center justify-between gap-2">
+                      <span className="flex flex-wrap items-center justify-between gap-2">
                         <BloodUnits group={t.blood_group} component={t.component} units={t.quantity} />
                         {t.status === 'RECOMMENDED' ? (
                           <span className="bm-num text-ink-3">{minutes(t.eta_minutes)}</span>
@@ -243,7 +244,7 @@ export function CurrentPlan({
           <div className="bm-plan-unmet">
             <h3>
               <AlertTriangle size={16} aria-hidden="true" />
-              Still needed: ask donors or an outside supplier
+              No source yet: ask donors or an outside supplier
             </h3>
             <ul>
               {run.unmet.map((u, idx) => (
@@ -298,7 +299,7 @@ function PlanSummary({ run }: { run: OptimizationRunPayload }) {
       <div className="bm-plan-matched">
         <p>
           <strong>{fulfilled}</strong> of {requested} units matched
-          {unmet > 0 && <span className="text-critical">, {unmet} still needed</span>}
+          {unmet > 0 && <span className="text-critical">, {unmet} {unmet === 1 ? 'has' : 'have'} no source</span>}
         </p>
         <Meter value={fulfilled} max={requested} label="Units matched" />
       </div>

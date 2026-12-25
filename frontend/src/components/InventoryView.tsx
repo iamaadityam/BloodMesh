@@ -25,7 +25,7 @@ import type {
 } from '../types/api'
 import { StockFile } from './StockFile'
 import { StockBoard } from './StockBoard'
-import { Badge, DemoBadge } from './ui/Badge'
+import { Badge } from './ui/Badge'
 import { BloodUnits } from './ui/BloodGroupTag'
 import { Button } from './ui/Button'
 import { Field, Select } from './ui/Field'
@@ -136,10 +136,9 @@ export function InventoryView({
   const showEditColumns = isAdmin ? 6 : canEdit ? 5 : 4
 
   return (
-    <div className="bm-stack bm-stock">
+    <div className="bm-stack">
       <Panel
         title="Batches"
-        tags={<DemoBadge />}
         note={role === 'HOSPITAL' && 'If a plan takes units from your hospital, the network admin handles that transfer.'}
         flush
         actions={
@@ -244,7 +243,7 @@ export function InventoryView({
             ) : (
               <>
                 <TableWrap label="Stock batches" className="border-t border-rule">
-                  <table className="bm-table bm-table-stack">
+                  <table className="bm-table bm-table-stack bm-batches">
                     <thead>
                       <tr>
                         <th>Blood</th>
@@ -339,8 +338,8 @@ export function InventoryView({
 
 function Expiry({ hours }: { hours: number }) {
   if (hours <= 0) return <Badge tone="critical">Expired</Badge>
-  if (hours < 24) return <Badge tone="critical">{hours < 1 ? 'Under 1 h' : `${Math.floor(hours)} h`} left</Badge>
-  if (hours <= 72) return <Badge tone="warn">{Math.floor(hours)} h left</Badge>
+  if (hours < 24) return <Badge tone="warn">{hours < 1 ? 'Under 1 h' : `${Math.floor(hours)} h`} left</Badge>
+  if (hours <= 72) return <Badge tone="neutral">{Math.floor(hours)} h left</Badge>
   return <span className="bm-num">{plural(Math.floor(hours / 24), 'day')} left</span>
 }
 

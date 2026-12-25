@@ -54,6 +54,22 @@ export const lateUnits = (r: BloodRequest, transfers: TransferItem[]) => {
   return Math.max(0, Math.min(open, (overdue ? r.quantity_outstanding : 0) + unitsIn(stuck)))
 }
 
+/** The units of a request that need nothing more, those that are too late, and the rest. Together they are what was asked for. */
+const unitsOf = (r: BloodRequest, transfers: TransferItem[]) => {
+  let left = r.quantity_requested
+  const take = (units: number) => {
+    const taken = Math.max(0, Math.min(left, units))
+    left -= taken
+    return taken
+  }
+  // An approved transfer that can no longer arrive in time is among the late units.
+  const stuck = unitsIn(liveFor(r, transfers).filter((t) => t.status === 'APPROVED' && isTooLate(t, [r])))
+  const received = take(r.quantity_fulfilled)
+  const late = take(lateUnits(r, transfers))
+  const confirmed = take(r.quantity_requested - r.quantity_fulfilled - r.quantity_outstanding - stuck)
+  return { received, late, confirmed, rest: left }
+}
+
 /** Why no plan can send blood to a facility, whatever the stock. Null when it can. */
 export const closedReason = (facility: InstitutionSummary | undefined) =>
   !facility ? null : facility.operating_status !== 'OPERATIONAL' ? 'is closed' : facility.licence_valid ? null : 'has no valid licence'
@@ -76,15 +92,66 @@ export const coverOf = (r: BloodRequest, transfers: TransferItem[], alert?: Dono
   return { proposed, atMost, missing: atMost && units > 0 ? null : r.quantity_outstanding - proposed }
 }
 
-/** The units a hospital, or the whole network, still needs. Requests whose deadline has passed are not among them. */
-export const needOf = (requests: BloodRequest[], transfers: TransferItem[]) => {
-  const open = requests.filter((r) => r.quantity_outstanding > 0 && !isOverdue(r))
-  const ids = new Set(open.map((r) => r.id))
-  const needed = open.reduce((sum, r) => sum + r.quantity_outstanding, 0)
-  const proposed = transfers
-    .filter((t) => t.status === 'RECOMMENDED' && t.request_ids.some((id) => ids.has(id)))
-    .reduce((sum, t) => sum + t.quantity, 0)
-  return { requests: open.length, needed, proposed: Math.min(proposed, needed), missing: Math.max(0, needed - proposed) }
+/**
+ * Whether anyone has looked for these units. A facility cannot read the plans, but it sees what they led to:
+ * a transfer or a call for donors. Until then the units are not missing, only not planned yet.
+ */
+export const isSearched = (
+  r: BloodRequest,
+  transfers: TransferItem[],
+  alerts: DonorAlert[],
+  latest: OptimizationRunPayload | null | undefined,
+) =>
+  alerts.some((a) => a.request_id === r.id) ||
+  !!latest?.unmet.some((u) => u.request_id === r.id) ||
+  // This method covers requests from their own shelves, so older transfers say nothing about it.
+  (latest?.strategy !== 'INDEPENDENT' && transfers.some((t) => t.request_ids.includes(r.id)))
+
+export interface Coverage {
+  requests: number
+  asked: number
+  received: number
+  /** In transfers that are approved or on the way. */
+  confirmed: number
+  /** In transfers that nobody has approved yet. */
+  proposed: number
+  /** They did not come before the deadline, or no longer can. */
+  late: number
+  /** Someone looked for them, and they have no source. */
+  open: number
+  /** Nobody has looked for them yet. */
+  unplanned: number
+}
+
+/** Where the units of all open requests stand, each unit counted once. */
+export const coverageOf = (
+  requests: BloodRequest[],
+  transfers: TransferItem[],
+  alerts: DonorAlert[] = [],
+  latest?: OptimizationRunPayload | null,
+): Coverage => {
+  const total: Coverage = { requests: 0, asked: 0, received: 0, confirmed: 0, proposed: 0, late: 0, open: 0, unplanned: 0 }
+  let searched = 0
+  const listed = requests.filter((r) => !isPast(r, transfers))
+  for (const r of listed) {
+    const units = unitsOf(r, transfers)
+    total.requests += 1
+    total.asked += r.quantity_requested
+    total.received += units.received
+    total.confirmed += units.confirmed
+    total.late += units.late
+    if (isSearched(r, transfers, alerts, latest)) searched += units.rest
+    else total.unplanned += units.rest
+  }
+  // A shared transfer is counted once here, so this is not the sum over the requests.
+  const inTime = transfers.filter(
+    (t) => t.status === 'RECOMMENDED' && requestsOf(t, listed).some((r) => !isOverdue(r) && !isTooLate(t, [r])),
+  )
+  const rest = searched + total.unplanned
+  total.proposed = Math.min(unitsIn(inTime), rest)
+  total.open = Math.max(0, searched - total.proposed)
+  total.unplanned = rest - total.proposed - total.open
+  return total
 }
 
 /** Open requests that the newest plan has not looked at, or whose proposed transfers were all turned down. */
@@ -116,6 +183,7 @@ export const homeText = (
   requests: BloodRequest[],
   transfers: TransferItem[],
   latest: OptimizationRunPayload | null | undefined,
+  alerts: DonorAlert[] = [],
 ) => {
   if (role === 'BLOOD_BANK') {
     const late = transfers.filter((t) => isTooLate(t, requests)).length
@@ -134,34 +202,50 @@ export const homeText = (
       .filter(Boolean)
       .join(' ')
   }
-  const { requests: open, needed, proposed, missing } = needOf(requests, transfers)
   if (role === 'HOSPITAL') {
-    const listed = requests.filter((r) => !isPast(r, transfers)).length
-    const moving = transfers.filter((t) => t.status === 'DISPATCHED').reduce((sum, t) => sum + t.quantity, 0)
+    const { requests: listed, open, unplanned } = coverageOf(requests, transfers, alerts, latest)
+    const moving = unitsIn(transfers.filter((t) => t.status === 'DISPATCHED'))
     return [
       listed > 0 ? `${plural(listed, 'open request')}.` : 'You have no open requests.',
       moving > 0 && `${plural(moving, 'unit')} on the way.`,
-      missing > 0 && `${plural(missing, 'unit')} ${have(missing)} no source yet.`,
+      open > 0 && `${plural(open, 'unit')} ${have(open)} no source yet.`,
+      unplanned > 0 && `${plural(unplanned, 'unit')} ${are(unplanned)} not planned yet.`,
     ]
       .filter(Boolean)
       .join(' ')
   }
+  // Requests whose deadline has passed get a sentence of their own.
+  const due = requests.filter((r) => !isOverdue(r))
   const late = requests.filter((r) => isOverdue(r) && !isPast(r, transfers)).map((r) => lateUnits(r, transfers)).filter(Boolean)
-  const missed =
+  const stuck = unitsIn(transfers.filter((t) => t.status === 'APPROVED' && requestsOf(t, due).some((r) => isTooLate(t, [r]))))
+  const missed = [
+    stuck > 0 && `${plural(stuck, 'approved unit')} can no longer arrive in time.`,
     late.length > 0 &&
-    `${plural(late.length, 'request')} missed ${late.length === 1 ? 'its' : 'their'} deadline, and ${plural(late.reduce((a, b) => a + b, 0), 'unit')} did not come.`
-  return [needed === 0 && missed ? '' : coverText(open, needed, proposed, missing, latest), missed].filter(Boolean).join(' ')
+      `${plural(late.length, 'request')} missed ${late.length === 1 ? 'its' : 'their'} deadline, and ${plural(late.reduce((a, b) => a + b, 0), 'unit')} did not come.`,
+  ].filter(Boolean)
+  const needed = due.reduce((sum, r) => sum + r.quantity_outstanding, 0)
+  return [needed === 0 && missed.length > 0 ? '' : coverText(due, needed, coverageOf(due, transfers, alerts, latest), latest), ...missed].filter(Boolean).join(' ')
 }
 
-const coverText = (open: number, needed: number, proposed: number, missing: number, latest: OptimizationRunPayload | null | undefined) => {
+const coverText = (due: BloodRequest[], needed: number, { proposed, open, unplanned }: Coverage, latest: OptimizationRunPayload | null | undefined) => {
   if (needed === 0) return 'Every open request is covered.'
-  if (latest === null) return `${plural(open, 'request')} ${open === 1 ? 'needs' : 'need'} ${plural(needed, 'unit')}. No plan has looked for them yet.`
+  if (latest === null) {
+    const open = due.filter((r) => r.quantity_outstanding > 0).length
+    return `${plural(open, 'request')} ${open === 1 ? 'needs' : 'need'} ${plural(needed, 'unit')}. No plan has looked for them yet.`
+  }
   const start = `${plural(needed, 'unit')} ${are(needed)} still needed.`
   // This method covers requests from their own shelves without listing them, so nothing can be said to be missing.
   if (latest?.strategy === 'INDEPENDENT') return `${start} ${proposed} ${are(proposed)} in proposed transfers.`
-  if (missing === 0) return `${start} All of them are in proposed transfers.`
-  if (proposed === 0) return `${start} None of them ${have(needed)} a source yet.`
-  return `${start} ${proposed} ${are(proposed)} in proposed transfers, ${missing} ${have(missing)} no source yet.`
+  if (proposed >= needed) return `${start} All of them are in proposed transfers.`
+  if (open + unplanned >= needed) return `${start} None of them ${have(needed)} a source yet.`
+  const tooLate = needed - proposed - open - unplanned
+  const parts = [
+    proposed > 0 && `${proposed} ${are(proposed)} in proposed transfers`,
+    open > 0 && `${open} ${have(open)} no source yet`,
+    unplanned > 0 && `${unplanned} ${are(unplanned)} not planned yet`,
+    tooLate > 0 && `${tooLate} ${are(tooLate)} proposed but would come too late`,
+  ].filter(Boolean)
+  return `${start} ${parts.join(', ')}.`
 }
 
 export const travelText = (t: TransferItem, trafficRuns?: ReadonlySet<string>) =>
@@ -192,3 +276,34 @@ const PAST = new Set<TransferStatus>(['RECEIVED', 'REJECTED', 'CANCELLED', 'EXPI
 
 /** Transfers that need nobody any more, newest first. */
 export const pastTransfers = (transfers: TransferItem[]) => transfers.filter((t) => PAST.has(t.status)).sort((a, b) => b.id - a.id)
+
+export interface UnitPart {
+  kind: 'received' | 'confirmed' | 'proposed' | 'open' | 'rest'
+  units: number
+  /** Left out where the card already says it. */
+  label?: string
+}
+
+/** Where the units of one request stand, each unit counted once. */
+export const partsOf = (
+  r: BloodRequest,
+  transfers: TransferItem[],
+  alert: DonorAlert | undefined,
+  /** Someone looked for stock, so units outside every transfer have no source. Otherwise that is not known yet. */
+  searched: boolean,
+): UnitPart[] => {
+  const { missing, proposed, atMost } = coverOf(r, transfers, alert)
+  const overdue = isOverdue(r)
+  const { received, late, confirmed, rest } = unitsOf(r, transfers)
+  const without = overdue || !searched ? 0 : Math.min(rest, missing ?? 0)
+  const waiting = overdue ? 0 : Math.min(rest - without, proposed)
+  const open = late + without
+  const parts: UnitPart[] = [
+    { kind: 'received', units: received },
+    { kind: 'confirmed', units: confirmed, label: `${confirmed} approved or on the way` },
+    { kind: 'proposed', units: waiting, label: `${atMost ? 'up to ' : ''}${waiting} waiting for approval` },
+    { kind: 'open', units: open, label: `${open} ${late > 0 ? 'missing or too late' : 'without a source'}` },
+    { kind: 'rest', units: rest - without - waiting },
+  ]
+  return parts.filter((p) => p.units > 0)
+}

@@ -15,7 +15,7 @@ import type {
   TransferItem,
 } from '../types/api'
 import { AdvancedOptions } from './ui/Advanced'
-import { Badge, DemoBadge } from './ui/Badge'
+import { Badge } from './ui/Badge'
 import { BloodUnits } from './ui/BloodGroupTag'
 import { Button } from './ui/Button'
 import { ChartTip } from './ui/ChartParts'
@@ -125,8 +125,8 @@ export function DisruptionView({
   const [toId, setToId] = useState<number>(institutions[1]?.id ?? 2)
 
   return (
-    <Panel title="Test a disruption" tags={<DemoBadge />} ruled flush>
-      <div className="grid gap-4 px-[18px] py-4 max-sm:px-4">
+    <Panel title="Test a disruption" ruled flush>
+      <div className="grid gap-4 bm-pad py-4">
         <p className="bm-callout bm-callout-warn">
           <Info size={16} aria-hidden="true" />
           <span>
@@ -217,12 +217,11 @@ export function CompareView({
   return (
     <Panel
       title="Compare planning methods"
-      tags={<DemoBadge />}
       note="Every method plans the same simulated requests from the same stock. Live stock, requests and plans do not change."
       ruled
       flush
     >
-      <div className="grid gap-4 px-[18px] pt-4 max-sm:px-4">
+      <div className="grid gap-4 bm-pad pt-4">
         <div className="bm-form-row items-end">
           <Field label="Scenario" htmlFor="compare-scenario">
             <Select
@@ -275,7 +274,7 @@ export function CompareView({
 
 function Working({ hasResult, children }: { hasResult: boolean; children: string }) {
   return (
-    <p role="status" className={`flex items-center gap-3 px-[18px] py-4 max-sm:px-4 ${hasResult ? 'border-b border-rule bg-canvas' : ''}`}>
+    <p role="status" className={`flex items-center gap-3 bm-pad py-4 ${hasResult ? 'border-b border-rule bg-canvas' : ''}`}>
       <span className="bm-spinner" aria-hidden="true" />
       <span>
         {children}
@@ -316,7 +315,7 @@ function DisruptionResult({ result, institutions }: { result: DisruptionResponse
 
   return (
     <>
-      <div className="grid gap-4 px-[18px] py-4 max-sm:px-4">
+      <div className="grid gap-4 bm-pad py-4">
         <p className="text-[17px] font-semibold">{headline}</p>
         <dl className="bm-facts">
           {compared && (
@@ -335,7 +334,7 @@ function DisruptionResult({ result, institutions }: { result: DisruptionResponse
             <dt>Units matched in the new plan</dt>
             <dd>
               {fulfilled} of {requested}
-              {unmet > 0 && <span className="text-critical">, {unmet} still needed</span>}
+              {unmet > 0 && <span className="text-critical">, {unmet} {unmet === 1 ? 'has' : 'have'} no source</span>}
             </dd>
           </div>
           <div>
@@ -406,7 +405,7 @@ function BenchmarkResults({ benchmark, onDownloadCsv }: { benchmark: BenchmarkRe
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-[18px] py-4 max-sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 bm-pad py-4">
         <div className="min-w-0">
           <h3>Results: {SCENARIO_LABEL[result.scenario].toLowerCase()}</h3>
           <p className="text-[13px] text-ink-2">Simulated, not measured. Averages across {plural(benchmark.seeds, 'run')}.</p>
@@ -417,7 +416,7 @@ function BenchmarkResults({ benchmark, onDownloadCsv }: { benchmark: BenchmarkRe
       </div>
 
       {benchmark.scenarios.length > 1 && (
-        <div className="bm-tabs px-[18px] max-sm:px-4" role="group" aria-label="Scenario shown">
+        <div className="bm-tabs bm-pad" role="group" aria-label="Scenario shown">
           {benchmark.scenarios.map((s) => (
             <button key={s.scenario} type="button" className="bm-tab" aria-pressed={s === result} onClick={() => setShown(s.scenario)}>
               {SCENARIO_LABEL[s.scenario]}
@@ -426,7 +425,7 @@ function BenchmarkResults({ benchmark, onDownloadCsv }: { benchmark: BenchmarkRe
         </div>
       )}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-6 px-[18px] pt-4 pb-6 max-sm:px-4 md:grid-cols-2 2xl:grid-cols-4">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-6 bm-pad pt-4 pb-6 md:grid-cols-2 2xl:grid-cols-4">
         {MEASURES.filter((m) => m.chartUnit).map((m) => (
           <MeasureChart key={m.key} measure={m} strategies={result.strategies} />
         ))}
@@ -557,7 +556,7 @@ function BenchmarkTable({ strategies }: { strategies: BenchmarkStrategyResult[] 
 function Comparison({ improvement }: { improvement: BenchmarkScenarioResult['improvement_vs_nearest_first'] }) {
   const groups = [
     { direction: 'better', label: 'Better on', tone: 'text-ok' },
-    { direction: 'worse', label: 'Worse on', tone: 'text-critical' },
+    { direction: 'worse', label: 'Worse on', tone: 'text-ink' },
     { direction: 'equal', label: 'Same on', tone: 'text-ink-2' },
   ].map((g) => ({
     ...g,
@@ -569,7 +568,7 @@ function Comparison({ improvement }: { improvement: BenchmarkScenarioResult['imp
       }),
   }))
   return (
-    <div className="border-t border-rule px-[18px] py-4 max-sm:px-4">
+    <div className="border-t border-rule bm-pad py-4">
       <h3>{STRATEGY_SHORT.BLOODMESH} compared with {STRATEGY_SHORT.NEAREST_FIRST.toLowerCase()}</h3>
       <dl className="mt-2 grid gap-x-8 gap-y-3 md:grid-cols-3">
         {groups.map((g) => (

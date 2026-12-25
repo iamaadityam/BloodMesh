@@ -13,3 +13,6 @@ export function unitsByGroup(batches: InventoryBatch[]): UnitsByGroup[] {
     })),
   )
 }
+
+/** Units in each group that can be used now: cleared, in date and not reserved for a transfer. */
+export const readyByGroup = (batches: InventoryBatch[]) => unitsByGroup(batches.filter((b) => b.screening_status === 'CLEARED'))
